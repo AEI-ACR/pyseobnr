@@ -857,6 +857,18 @@ class GenerateWaveform:
                 # If no anomaly is given, set 'rel_anomaly' to zero
                 parameters["rel_anomaly"] = 0.0
 
+            if "rel_anomaly" in parameters and "meanPerAno" in parameters:
+                # Here, "meanPerAno" is prefered over "rel_anomaly", to avoid
+                # problems with the current version of GWsignal.
+                # Once the GWsignal code is changed, this can be removed.
+                # This is a temporal fix for the studies in the Eccentricity
+                # Parameter Estimation Task Force
+                parameters["rel_anomaly"] = rel_anomaly_from_mean_anomaly(
+                    parameters["meanPerAno"],
+                    parameters["eccentricity"],
+                    anomaly_approximant=parameters["anomaly_approximant"],
+                )
+
             # - EccIC: Parameter determining the type of initial frequency.
             # EccIC = 0 for instantaneous initial orbital frequency,
             # and EccIC = 1 for orbit-averaged initial orbital frequency.
