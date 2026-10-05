@@ -838,15 +838,6 @@ def compute_tidal_tapering_v5T(
 
         ref_for_compute = np.searchsorted(t_shift[idx_tapering:], t_ref)
 
-        # `t_shift[idx_tapering + k]` pairs with `phase[k]`, so the two slices
-        # must be cut with ONE common bound. They used to be clamped
-        # separately -- `idx + 1` on the time array, `len(phase)` on the phase
-        # array -- and since `idx + 1 - idx_tapering <= len(phase)` only the
-        # first of those ever bit, leaving the two arrays different lengths and
-        # the spline raising "x and y should have a same length". The window is
-        # the same seven points as before; near the end of the array it slides
-        # left instead of being truncated, and the lower bound is clamped at 0
-        # as it already was in the branch below.
         n_common = min(len(phase), idx + 1 - idx_tapering)
         hi_sync = min(ref_for_compute + 3, n_common)
         lo_sync = max(hi_sync - 7, 0)
