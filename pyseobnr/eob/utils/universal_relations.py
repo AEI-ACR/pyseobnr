@@ -448,4 +448,15 @@ def NSStoppingConditions(EOBpars):
     if omega22_NR == 0:
         omega22_NR = 1.0
 
-    return [omega22_NR / 2, omega_stop_resonance]
+    # The outermost resonance over BOTH multipoles, returned separately so that
+    # only the post-adiabatic hand-over can use it and the ODE's r_test keeps
+    # its l = 2 value.
+    candidates_pa = [c for c in (
+        (omega02Tidal1 + spinshiftomega02Tidal1) / 2,
+        (omega02Tidal2 + spinshiftomega02Tidal2) / 2,
+        (omega03Tidal1 + spinshiftomega03Tidal1) / 3,
+        (omega03Tidal2 + spinshiftomega03Tidal2) / 3,
+    ) if c > 0]
+    omega_stop_resonance_pa = min(candidates_pa) if candidates_pa else 1.0
+
+    return [omega22_NR / 2, omega_stop_resonance, omega_stop_resonance_pa]

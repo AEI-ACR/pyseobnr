@@ -351,7 +351,8 @@ cpdef cnp.ndarray[double, ndim=2] compute_postadiabatic_dynamics(
     EOBParams params=None,
     int order=8,
     bint Tidal=False,
-    double omega_stop_resonance=1.
+    double omega_stop_resonance=1.,
+    double omega_stop_resonance_pa=-1.
 ):
     """Compute the dynamics using PA procedure starting from omega0
 
@@ -410,7 +411,19 @@ cpdef cnp.ndarray[double, ndim=2] compute_postadiabatic_dynamics(
         # the ODE, which only needs to start outside the pole, uses a softer
         # 1.1 prefactor in front of the resonance.
         r_final *= 2.
-        r_final = max(r_final, 1.4 * pow(omega_stop_resonance, -2. / 3.))
+        # omega_stop_resonance_pa is the OUTERMOST resonance over l = 2 and
+        # l = 3 and both bodies. The octupolar resonance is the one that
+        # actually reaches out this far: omega_03 saturates its relation above
+        # Lambda^(3) ~ 2e4 and the Coriolis shift can take a further 86 % off
+        # it, which puts the pole outside the hand-over radius and leaves the
+        # expansion integrating across it. Only the hand-over uses this; the
+        # ODE's own r_test keeps the l = 2 value, so the integration itself is
+        # unchanged and a binary on the quasi-universal relations is
+        # untouched (its octupolar resonance sits at r ~ 8-19 M).
+        if omega_stop_resonance_pa > 0.:
+            r_final = max(r_final, 1.4 * pow(omega_stop_resonance_pa, -2. / 3.))
+        else:
+            r_final = max(r_final, 1.4 * pow(omega_stop_resonance, -2. / 3.))
 
     cdef double dr0 = 0.2
     cdef int r_size = int(ceil((r0 - r_final) / dr0))
@@ -502,6 +515,7 @@ cpdef compute_combined_dynamics(
     bint Tidal = False,
     float omega_stop_NR = 1.,
     float omega_stop_resonance = 1.,
+    float omega_stop_resonance_pa = -1.,
 ):
     """
     Compute the full inspiral dynamics by combining PA + ODE
@@ -526,7 +540,8 @@ cpdef compute_combined_dynamics(
             params=params,
             order=PA_order,
             Tidal=Tidal,
-            omega_stop_resonance=omega_stop_resonance
+            omega_stop_resonance=omega_stop_resonance,
+            omega_stop_resonance_pa=omega_stop_resonance_pa
         )
         PA_success = True
         ode_y_init = postadiabatic_dynamics[-1, 1:]

@@ -656,9 +656,8 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
             r_stop = -1
 
         # We also use stopping conditions based on the peak 22 orbital frequency
-        omega_stop_NR, omega_stop_resonance = NSStoppingConditions(  # noqa: N806
-            self.eob_pars
-        )
+        (omega_stop_NR, omega_stop_resonance,  # noqa: N806
+         omega_stop_resonance_pa) = NSStoppingConditions(self.eob_pars)
 
         # Step 1: compute the dynamics
         # This includes both the initial conditions
@@ -704,6 +703,7 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
                     Tidal=True,
                     omega_stop_NR=omega_stop_NR,
                     omega_stop_resonance=omega_stop_resonance,
+                    omega_stop_resonance_pa=omega_stop_resonance_pa,
                 )
                 # print(np.shape(dynamics_low))
 
