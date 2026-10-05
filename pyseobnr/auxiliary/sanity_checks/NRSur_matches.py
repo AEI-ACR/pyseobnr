@@ -9,11 +9,18 @@ from bilby.core.utils import check_directory_exists_and_if_not_mkdir
 from pathos.multiprocessing import ProcessingPool as Pool
 
 
-from pyseobnr.auxiliary.sanity_checks.metrics  import UnfaithfulnessModeByModeLAL
-from pyseobnr.auxiliary.external_models  import NRHybSur2dq15Model, NRHybSur3dq8Model,SEOBNRv4HM_LAL
+from pyseobnr.auxiliary.sanity_checks.metrics import UnfaithfulnessModeByModeLAL
+from pyseobnr.auxiliary.external_models import (
+    NRHybSur2dq15Model,
+    NRHybSur3dq8Model,
+    SEOBNRv4HM_LAL,
+)
 from pyseobnr.generate_waveform import generate_modes_opt
 
-from pyseobnr.auxiliary.sanity_checks.parameters import parameters_random_fast, parameters_random_2D_fast
+from pyseobnr.auxiliary.sanity_checks.parameters import (
+    parameters_random_fast,
+    parameters_random_2D_fast,
+)
 
 # Reproducible
 seed = 150914
@@ -56,8 +63,9 @@ def mismatch_NRHybSur(
     target_model(sur)
 
     if approximant_name == "SEOBNRv5HM":
-        _,_,calib_model = generate_modes_opt(q,chi1,chi2,target_model.omega0,debug=True)
-
+        _, _, calib_model = generate_modes_opt(
+            q, chi1, chi2, target_model.omega0, debug=True
+        )
 
     elif approximant_name == "SEOBNRv4HM":
         calib_model = SEOBNRv4HM_LAL(
@@ -69,12 +77,9 @@ def mismatch_NRHybSur(
         calib_model()
         mode_list = mode_list_v4HM
 
-
     masses = np.arange(10, 310, 10)
     unf_settings = {"debug": True, "masses": masses}
     unf = UnfaithfulnessModeByModeLAL(settings=unf_settings)
-
-
 
     mms = []
     for mode in mode_list:
@@ -179,7 +184,6 @@ if __name__ == "__main__":
                 (q, chi1, chi2, args.model_name, args.approximant_name, args.mr_only)
                 for q, chi1, chi2 in zip(qarr, chi1arr, chi2arr)
             ]
-
 
         pool = Pool(args.n_cpu)
         all_means = pool.map(process_one_case, lst)

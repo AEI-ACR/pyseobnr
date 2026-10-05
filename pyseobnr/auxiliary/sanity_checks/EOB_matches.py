@@ -17,8 +17,7 @@ def mismatch_EOB(q, chi1, chi2, model_1_name, model_2_name):
     omega0 = 0.015
 
     if model_1_name == "SEOBNRv5HM":
-        _,_,model_1 = generate_modes_opt(q,chi1,chi2,omega0,debug=True)
-
+        _, _, model_1 = generate_modes_opt(q, chi1, chi2, omega0, debug=True)
 
     elif model_1_name == "SEOBNRv4HM":
         model_1 = SEOBNRv4HM_LAL(q, chi1, chi2, omega0)
@@ -26,9 +25,7 @@ def mismatch_EOB(q, chi1, chi2, model_1_name, model_2_name):
         modes = modes_v4HM
 
     if model_2_name == "SEOBNRv5HM":
-        _,_,model_2 = generate_modes_opt(q,chi1,chi2,omega0,debug=True)
-
-
+        _, _, model_2 = generate_modes_opt(q, chi1, chi2, omega0, debug=True)
 
     elif model_2_name == "SEOBNRv4HM":
         model_2 = SEOBNRv4HM_LAL(q, chi1, chi2, omega0)
@@ -183,7 +180,6 @@ if __name__ == "__main__":
             else:
                 q_pl = q
                 ap_pl = ap
-
 
             M = np.arange(10, 310, 10)
 

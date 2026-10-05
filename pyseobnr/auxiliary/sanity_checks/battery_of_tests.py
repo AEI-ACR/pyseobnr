@@ -112,8 +112,6 @@ if __name__ == "__main__":
     with open("SEOBNv4HM_mismatches_ext.sh", "w") as fw:
         fw.write(prog)
 
-
-
     # Amplitude monotonicity
     cmd = f"""python {script_home}auxiliary/sanity_checks/monotonicity_test.py --points 100000  --quantity amplitude"""
     prog = template.render(

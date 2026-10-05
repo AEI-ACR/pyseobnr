@@ -18,17 +18,17 @@ modes_v4HM = [(2, 2), (2, 1), (3, 3), (4, 4), (5, 5)]
 # Reproducible
 seed = 150914
 
+
 def mismatch_EOB(q, chi1, chi2, model_1_name, model_2_name):
 
     omega0 = 0.015
 
     if model_1_name == "SEOBNRv5HM":
-        _,_,model_1 = generate_modes_opt(q,chi1,chi2,0.8*omega0,debug=True)
+        _, _, model_1 = generate_modes_opt(q, chi1, chi2, 0.8 * omega0, debug=True)
 
     elif model_1_name == "SEOBNRv4HM":
-        model_1 = SEOBNRv4HM_LAL(q, chi1, chi2, 0.8*omega0)
+        model_1 = SEOBNRv4HM_LAL(q, chi1, chi2, 0.8 * omega0)
         model_1()
-
 
     model_2 = model_2_name
 
@@ -37,15 +37,15 @@ def mismatch_EOB(q, chi1, chi2, model_1_name, model_2_name):
     unf_settings = {"debug": True, "masses": masses}
     unf = UnfaithfulnessModeByModeLAL(settings=unf_settings)
 
-    modes = [(2,2)]
+    modes = [(2, 2)]
     mms = []
     params = dict(
-                q=q,
-                chi1=np.array([0.0, 0.0, chi1]),
-                chi2=np.array([0.0, 0.0, chi2]),
-                omega0= omega0,
-                dt=model_1.delta_T,
-                df=1 / (len(model_1.t) * model_1.delta_T),
+        q=q,
+        chi1=np.array([0.0, 0.0, chi1]),
+        chi2=np.array([0.0, 0.0, chi2]),
+        omega0=omega0,
+        dt=model_1.delta_T,
+        df=1 / (len(model_1.t) * model_1.delta_T),
     )
 
     for mode in modes:
@@ -63,7 +63,9 @@ def process_one_case(input):
 
 
 if __name__ == "__main__":
-    p = argparse.ArgumentParser(description="Compute mismatch between EOB and Phenom models")
+    p = argparse.ArgumentParser(
+        description="Compute mismatch between EOB and Phenom models"
+    )
     p.add_argument("--points", type=int, help="Number of points", default="5000")
     p.add_argument("--chi-max", type=float, help="Maximum spin", default="0.995")
     p.add_argument("--q-min", type=float, help="Minimum mass-ratio", default="1.0")
@@ -112,7 +114,7 @@ if __name__ == "__main__":
         args.chi_max,
         -args.chi_max,
         args.chi_max,
-        random_state=seed
+        random_state=seed,
     )
     lst = [
         (q, chi1, chi2, args.model_1_name, args.model_2_name)
@@ -122,7 +124,7 @@ if __name__ == "__main__":
     pool = Pool(args.n_cpu)
     all_means = list(pool.map(process_one_case, lst))
 
-    mode_list = [(2,2)]
+    mode_list = [(2, 2)]
 
     aall_means = np.array(all_means)
     # This is an array with shape n cases x p modes x m masses
@@ -221,9 +223,7 @@ if __name__ == "__main__":
         plt.legend(loc="best")
         plt.gca().set_xscale("log")
         plt.xlabel("$\mathcal{M}_{\mathrm{Max}}$")
-        plt.title(
-            "$\mathcal{M}_{\mathrm{median}} = $" + f"{np.round(np.median(mm),6)}"
-        )
+        plt.title("$\mathcal{M}_{\mathrm{median}} = $" + f"{np.round(np.median(mm),6)}")
         plt.savefig(
             f"{plt_dir}/mm_hist_{args.model_1_name}_{args.model_2_name}_{args.name}{ell}{m}.png",
             bbox_inches="tight",
@@ -245,9 +245,7 @@ if __name__ == "__main__":
         plt.legend(loc="best")
         plt.gca().set_xscale("log")
         plt.xlabel("$\mathcal{M}_{\mathrm{Max}}$")
-        plt.title(
-            "$\mathcal{M}_{\mathrm{median}} = $" + f"{np.round(np.median(mm),6)}"
-        )
+        plt.title("$\mathcal{M}_{\mathrm{median}} = $" + f"{np.round(np.median(mm),6)}")
         plt.grid(True, which="both", ls=":")
         plt.savefig(
             f"{plt_dir}/mm_cdf_{args.model_1_name}_{args.model_2_name}_{args.name}{ell}{m}.png",
@@ -259,9 +257,7 @@ if __name__ == "__main__":
 
         # Mismatch across parameter space
         mm_s, q_s, ap_s = map(list, zip(*sorted(zip(mm, q_pl, ap_pl))))
-        plt.scatter(
-            q_s, ap_s, c=mm_s, linewidths=1, norm=matplotlib.colors.LogNorm()
-        )
+        plt.scatter(q_s, ap_s, c=mm_s, linewidths=1, norm=matplotlib.colors.LogNorm())
         plt.ylabel("$\chi_{\mathrm{eff}}$")
         plt.xlabel("$q$")
         cbar = plt.colorbar()

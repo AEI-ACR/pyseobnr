@@ -19,7 +19,10 @@ sys.path.append(
     )
 )
 sys.path.append(
-    os.path.join(os.path.abspath(os.path.dirname(__file__)), "../../calibration/calibration_parameter_fits/model_0509")
+    os.path.join(
+        os.path.abspath(os.path.dirname(__file__)),
+        "../../calibration/calibration_parameter_fits/model_0509",
+    )
 )
 from metrics import *
 from models import *
@@ -31,24 +34,25 @@ from SEOBNRv5PHM_wrapper_0509 import *
 # Reproducible
 seed = 150914
 
-mode_list = [(2, 2), (2, 1), (3, 3), (3, 2), (4, 4), (4, 3)] # no (5,5) in 7dq4
+mode_list = [(2, 2), (2, 1), (3, 3), (3, 2), (4, 4), (4, 3)]  # no (5,5) in 7dq4
 
 import gwsurrogate
-sur = gwsurrogate.LoadSurrogate('NRSur7dq4')
+
+sur = gwsurrogate.LoadSurrogate("NRSur7dq4")
 
 
 def package_modes(waveform_modes, ell_min=2, ell_max=5):
     keys = waveform_modes.keys()
-    shape = waveform_modes['2,2'].shape
+    shape = waveform_modes["2,2"].shape
     result = np.zeros((shape[0], 32), dtype=np.complex128)
     i = 0
     for ell in range(ell_min, ell_max + 1):
         for m in range(-ell, ell + 1):
 
-            if str(ell)+','+str(m) not in keys:
+            if str(ell) + "," + str(m) not in keys:
                 result[:, i] = np.zeros(shape)
             else:
-                result[:, i] = waveform_modes[str(ell)+','+str(m)]
+                result[:, i] = waveform_modes[str(ell) + "," + str(m)]
             i += 1
     return result
 
@@ -57,11 +61,8 @@ def package_modes(waveform_modes, ell_min=2, ell_max=5):
 def unpack_scri(w):
     result = {}
     for key in w.LM:
-        result[f"{key[0]},{key[1]}"] = w.data[
-            :, w.index(key[0], key[1])
-        ]
+        result[f"{key[0]},{key[1]}"] = w.data[:, w.index(key[0], key[1])]
     return result
-
 
 
 def mismatch_coprecessing(
@@ -74,12 +75,12 @@ def mismatch_coprecessing(
     chi2z: float,
     approximant_name,
     signal_name,
-    NR_file = None,
-    ellMax = 5
+    NR_file=None,
+    ellMax=5,
 ):
 
-    m1 = q/(1.+q)
-    m2 = 1. - m1
+    m1 = q / (1.0 + q)
+    m2 = 1.0 - m1
     omega0 = 0.022
 
     Mt = 50.0
@@ -92,10 +93,11 @@ def mismatch_coprecessing(
 
     try:
 
+        if signal_name == "NRSur7dq4":
 
-        if signal_name=="NRSur7dq4":
-
-            model_signal = NRSur7dq4(q, chi1x, chi1y, chi1z, chi2x, chi2y, chi2z, omega0)
+            model_signal = NRSur7dq4(
+                q, chi1x, chi1y, chi1z, chi2x, chi2y, chi2z, omega0
+            )
             model_signal(sur)
 
             imr_full_signal = package_modes(model_signal.waveform_modes)
@@ -115,7 +117,7 @@ def mismatch_coprecessing(
             w_signal_cop = w_signal.to_coprecessing_frame()
             modes_signal_cop = unpack_scri(w_signal_cop)
 
-        elif signal_name == 'NR_hdf5':
+        elif signal_name == "NR_hdf5":
 
             model_signal, params_NR = generate_NR_modes(NR_file, ellMax)
 
@@ -127,25 +129,36 @@ def mismatch_coprecessing(
             chi2z = params_NR["s2z"]
             f_min = params_NR["f_min"]
             omega0 = params_NR["omega0"]
-            m1 = params_NR['m1']
-            m2 = params_NR['m2']
-            q = params_NR['q']
+            m1 = params_NR["m1"]
+            m2 = params_NR["m2"]
+            q = params_NR["q"]
 
-        if approximant_name == 'SEOBNRv5PHM':
+        if approximant_name == "SEOBNRv5PHM":
             params = WaveformParams(
-                m1=m1, m2=m2, s1x=chi1x, s1y=chi1y, s1z=chi1z, s2x=chi2x,  s2y=chi2y,  s2z=chi2z,
-                f_ref=f_min, f_min = f_min, delta_t=1.0 / 16384, alpha = 0, augm_option = 0#, splines = None
+                m1=m1,
+                m2=m2,
+                s1x=chi1x,
+                s1y=chi1y,
+                s1z=chi1z,
+                s2x=chi2x,
+                s2y=chi2y,
+                s2z=chi2z,
+                f_ref=f_min,
+                f_min=f_min,
+                delta_t=1.0 / 16384,
+                alpha=0,
+                augm_option=0,  # , splines = None
             )
 
             times, modes_all, model = v5P_wrapper.get_EOB_modes(params)
             coprecessing_modes = model.coprecessing_modes
 
-        elif approximant_name == 'SEOBNRv4PHM':
-            settings = {'M':m1+m2 }
+        elif approximant_name == "SEOBNRv4PHM":
+            settings = {"M": m1 + m2}
 
-
-            model= SEOBNRv4PHM(q, chi1x, chi1y, chi1z, chi2x, chi2y, chi2z, omega0,
-                              settings = settings)
+            model = SEOBNRv4PHM(
+                q, chi1x, chi1y, chi1z, chi2x, chi2y, chi2z, omega0, settings=settings
+            )
             model()
             imr_full = package_modes(model.waveform_modes)
 
@@ -165,11 +178,12 @@ def mismatch_coprecessing(
             coprecessing_modes = unpack_scri(w_cop)
             model.coprecessing_modes = coprecessing_modes
 
+        elif approximant_name == "IMRPhenomTPHM":
 
-        elif approximant_name == 'IMRPhenomTPHM':
-
-            settings = {'M':m1+m2 }
-            model= IMRPhenomTPHM(q, chi1x, chi1y, chi1z, chi2x, chi2y, chi2z, omega0,settings= settings)
+            settings = {"M": m1 + m2}
+            model = IMRPhenomTPHM(
+                q, chi1x, chi1y, chi1z, chi2x, chi2y, chi2z, omega0, settings=settings
+            )
             model()
             imr_full = package_modes(model.waveform_modes)
 
@@ -191,8 +205,10 @@ def mismatch_coprecessing(
 
         for mode in mode_list:
             ell, m = mode
-            model.waveform_modes[f'{ell},{m}'] = model.coprecessing_modes[f'{ell},{m}']
-            model_signal.waveform_modes[f'{ell},{m}'] = model_signal.coprecessing_modes[f'{ell},{m}']
+            model.waveform_modes[f"{ell},{m}"] = model.coprecessing_modes[f"{ell},{m}"]
+            model_signal.waveform_modes[f"{ell},{m}"] = model_signal.coprecessing_modes[
+                f"{ell},{m}"
+            ]
 
         masses = np.arange(10, 310, 10)
         unf_settings = {"sigma": 0.001, "debug": True, "masses": masses}
@@ -202,29 +218,33 @@ def mismatch_coprecessing(
         for mode in mode_list:
             ell, m = mode
             mm = unf(model_signal, model, ell=ell, m=m)
-            print(f'(ell,m) = {ell},{m}, mm = {np.max(mm)}')
+            print(f"(ell,m) = {ell},{m}, mm = {np.max(mm)}")
             mms.append(mm)
 
     except IndexError:
-        np.savetxt(f'error_q{np.round(q,5)}.txt', [q, chi1x, chi1y, chi1z, chi2x, chi2y, chi2z, f_min])
+        np.savetxt(
+            f"error_q{np.round(q,5)}.txt",
+            [q, chi1x, chi1y, chi1z, chi2x, chi2y, chi2z, f_min],
+        )
         mms = []
         for mode in mode_list:
             ell, m = mode
             mm = np.ones(30)
-            print(f'(ell,m) = {ell},{m}, mm = {np.max(mm)}')
+            print(f"(ell,m) = {ell},{m}, mm = {np.max(mm)}")
             mms.append(mm)
 
     return np.array(mms)
 
 
 def AmpPhysicaltoNRTD(ampphysical, M, dMpc):
-    return ampphysical*dMpc*1e6*lal.PC_SI/(lal.C_SI*(M*lal.MTSUN_SI))
+    return ampphysical * dMpc * 1e6 * lal.PC_SI / (lal.C_SI * (M * lal.MTSUN_SI))
+
 
 def SectotimeM(seconds, M):
-    return seconds/(M*lal.MTSUN_SI)
+    return seconds / (M * lal.MTSUN_SI)
 
-def generate_NR_modes(NR_file:str, ellMax:int):
 
+def generate_NR_modes(NR_file: str, ellMax: int):
 
     try:
         fp = h5py.File(NR_file, "r")
@@ -235,7 +255,7 @@ def generate_NR_modes(NR_file:str, ellMax:int):
         m2_dim = round(fp.attrs["mass2"], 5)
         e0_signal = round(fp.attrs["eccentricity"], 4)
         mean_anomaly_signal = round(fp.attrs["mean_anomaly"], 4)
-        q=m1_dim/m2_dim
+        q = m1_dim / m2_dim
 
         fp.close()
         prefix = os.path.basename(NR_file).split(".")[0]
@@ -266,78 +286,87 @@ def generate_NR_modes(NR_file:str, ellMax:int):
         )
         exit(-1)
 
-    Mtot = 20.
-    distance = 50.0*1e6*lal.PC_SI
+    Mtot = 20.0
+    distance = 50.0 * 1e6 * lal.PC_SI
     m1 = m1_dim * Mtot
     m2 = m2_dim * Mtot
     fudge_factor = 1.35
 
-
     f_min = freq_1M / (m1 + m2)
     omega0 = f_min * (Mtot * lal.MTSUN_SI * np.pi)
-    #print(f"f_min = {f_min}, omega0 = {omega0}")
+    # print(f"f_min = {f_min}, omega0 = {omega0}")
     _, hlm_NR = lalsim.SimInspiralNRWaveformGetHlms(
-                1./16384.,
-                m1 * lal.MSUN_SI,
-                m2 * lal.MSUN_SI,
-                distance,
-                f_min,
-                0.0,
-                s1x,
-                s1y,
-                s1z,
-                s2x,
-                s2y,
-                s2z,
-                NR_file,
-                ma,
-            )
+        1.0 / 16384.0,
+        m1 * lal.MSUN_SI,
+        m2 * lal.MSUN_SI,
+        distance,
+        f_min,
+        0.0,
+        s1x,
+        s1y,
+        s1z,
+        s2x,
+        s2y,
+        s2z,
+        NR_file,
+        ma,
+    )
 
+    modes_NR_list = []
 
-    modes_NR_list =  []
-
-    for ll in range(2,ellMax+1):
-        for mm in range(-ll,ll+1):
-            modes_NR_list.append([ll,mm])
+    for ll in range(2, ellMax + 1):
+        for mm in range(-ll, ll + 1):
+            modes_NR_list.append([ll, mm])
 
     modes_NR = {}
-    for ll,mm in modes_NR_list:
+    for ll, mm in modes_NR_list:
 
-        key = str(ll)+','+str(mm)
-        modes_NR[key] = AmpPhysicaltoNRTD(lalsim.SphHarmTimeSeriesGetMode(hlm_NR, ll,mm).data.data,
-                                  m1+ m2, distance/(1e6*lal.PC_SI))
+        key = str(ll) + "," + str(mm)
+        modes_NR[key] = AmpPhysicaltoNRTD(
+            lalsim.SphHarmTimeSeriesGetMode(hlm_NR, ll, mm).data.data,
+            m1 + m2,
+            distance / (1e6 * lal.PC_SI),
+        )
 
     tmp = lalsim.SphHarmTimeSeriesGetMode(hlm_NR, 2, 2)
     time_NR = tmp.deltaT * np.arange(len(tmp.data.data))
     time_NR = SectotimeM(time_NR, m1 + m2)
 
     params_NR = {}
-    params_NR = {"m1":m1, "m2":m2, 's1x':s1x, 's1y':s1y, 's1z':s1z, 's2x':s2x, 's2y':s2y, 's2z':s2z,
-                 "omega0": omega0, 'f_min':f_min, 'q':q }
+    params_NR = {
+        "m1": m1,
+        "m2": m2,
+        "s1x": s1x,
+        "s1y": s1y,
+        "s1z": s1z,
+        "s2x": s2x,
+        "s2y": s2y,
+        "s2z": s2z,
+        "omega0": omega0,
+        "f_min": f_min,
+        "q": q,
+    }
 
-
-    alignment_interval_start = 2 # Which peak in Re(h22) is the start
-    alignment_interval_end = 12 # Which peak in Re(h22) is the end
-
+    alignment_interval_start = 2  # Which peak in Re(h22) is the start
+    alignment_interval_end = 12  # Which peak in Re(h22) is the end
 
     tmin, tmax = get_alignment_interval_from_maxima(
-    time_NR,
-    np.real(modes_NR["2,2"]),
-    tmin=0,
-    start=alignment_interval_start,
-    end=alignment_interval_end,
+        time_NR,
+        np.real(modes_NR["2,2"]),
+        tmin=0,
+        start=alignment_interval_start,
+        end=alignment_interval_end,
     )
+
     class recast_output:
-            def __init__(final, x, fun,tmin,tmax):
-                final.t = x
-                #final.coprecessing_modes = fun
-                final.waveform_modes = fun
-                final.tmin = tmin
-                final.tmax = tmax
+        def __init__(final, x, fun, tmin, tmax):
+            final.t = x
+            # final.coprecessing_modes = fun
+            final.waveform_modes = fun
+            final.tmin = tmin
+            final.tmax = tmax
 
-
-    model_nr = recast_output(time_NR, modes_NR,tmin,tmax)
-
+    model_nr = recast_output(time_NR, modes_NR, tmin, tmax)
 
     modes_nr = model_nr.waveform_modes
 
@@ -359,17 +388,36 @@ def generate_NR_modes(NR_file:str, ellMax:int):
     modes_nr_cop = unpack_scri(deepcopy(w_nr_cop))
     model_nr.coprecessing_modes = modes_nr_cop
 
-
-
     return model_nr, params_NR
 
 
-
 def process_one_case(input):
-    q, chi1x, chi1y, chi1z, chi2x, chi2y, chi2z, approximant, signal, NR_file, ellMax = input
+    (
+        q,
+        chi1x,
+        chi1y,
+        chi1z,
+        chi2x,
+        chi2y,
+        chi2z,
+        approximant,
+        signal,
+        NR_file,
+        ellMax,
+    ) = input
 
     mm = mismatch_coprecessing(
-        q, chi1x, chi1y, chi1z, chi2x, chi2y, chi2z, approximant, signal,NR_file,ellMax
+        q,
+        chi1x,
+        chi1y,
+        chi1z,
+        chi2x,
+        chi2y,
+        chi2z,
+        approximant,
+        signal,
+        NR_file,
+        ellMax,
     )
     return mm
 
@@ -383,7 +431,10 @@ if __name__ == "__main__":
         "--name", type=str, help="Name of the output file", default="mismatch"
     )
     p.add_argument(
-        "--approximant-name", type=str, help="Name of the approximant", default="SEOBNRv5PHM"
+        "--approximant-name",
+        type=str,
+        help="Name of the approximant",
+        default="SEOBNRv5PHM",
     )
 
     p.add_argument(
@@ -393,7 +444,9 @@ if __name__ == "__main__":
         "--plots", action="store_true", help="Make diagnostic plots", default=True
     )
     p.add_argument("--n-cpu", type=int, help="Number of cores to use", default=64)
-    p.add_argument("--ell-max", type=int, help="Maximum number of l-modes to incude", default=5)
+    p.add_argument(
+        "--ell-max", type=int, help="Maximum number of l-modes to incude", default=5
+    )
     p.add_argument(
         "--include-all",
         action="store_true",
@@ -402,41 +455,79 @@ if __name__ == "__main__":
     )
 
     p.add_argument("--file_list", type=str, help="List of all the NR files to run on")
-    p.add_argument("--nr_dir", type=str, help="Directory with the LVCNR format files", default="/work/sossokine/LVCFormatWaveforms",)
-
+    p.add_argument(
+        "--nr_dir",
+        type=str,
+        help="Directory with the LVCNR format files",
+        default="/work/sossokine/LVCFormatWaveforms",
+    )
 
     args = p.parse_args()
 
     nr_dir = args.nr_dir
 
-    if args.signal_name=='NR_hdf5':
+    if args.signal_name == "NR_hdf5":
 
         with open(args.file_list, "r") as fp:
             lst = fp.readlines()
         print(len(lst))
-        file_list0 = [lst[i].split('\n')[0] for i in range(len(lst))]
+        file_list0 = [lst[i].split("\n")[0] for i in range(len(lst))]
 
-        print(len(lst),file_list0)
+        print(len(lst), file_list0)
 
-        lst = [(1., 0., 0., 0., 0., 0., 0., args.approximant_name,args.signal_name,nr_dir+file_list0[i],args.ell_max) for i in range(len(file_list0))]
+        lst = [
+            (
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                args.approximant_name,
+                args.signal_name,
+                nr_dir + file_list0[i],
+                args.ell_max,
+            )
+            for i in range(len(file_list0))
+        ]
 
-        print(f'Generated {len(lst)} NR cases')
+        print(f"Generated {len(lst)} NR cases")
 
     else:
-        NR_file=None
-        qarr, chi1x_arr, chi1y_arr, chi1z_arr, chi2x_arr, chi2y_arr, chi2z_arr = parameters_random_fast_prec(
-            args.points,
-            1.0,
-            args.q_max,
-            0.,
-            args.a_max,
-            0.,
-            args.a_max,
+        NR_file = None
+        qarr, chi1x_arr, chi1y_arr, chi1z_arr, chi2x_arr, chi2y_arr, chi2z_arr = (
+            parameters_random_fast_prec(
+                args.points,
+                1.0,
+                args.q_max,
+                0.0,
+                args.a_max,
+                0.0,
+                args.a_max,
+            )
         )
 
-        lst = [(a, b, c, d, e, f, g, args.approximant_name,args.signal_name,NR_file,args.ell_max) for a, b, c, d, e, f, g in zip(qarr, chi1x_arr, chi1y_arr, chi1z_arr, chi2x_arr, chi2y_arr, chi2z_arr)]
+        lst = [
+            (
+                a,
+                b,
+                c,
+                d,
+                e,
+                f,
+                g,
+                args.approximant_name,
+                args.signal_name,
+                NR_file,
+                args.ell_max,
+            )
+            for a, b, c, d, e, f, g in zip(
+                qarr, chi1x_arr, chi1y_arr, chi1z_arr, chi2x_arr, chi2y_arr, chi2z_arr
+            )
+        ]
 
-        print(f'Generated {args.points} random parameters')
+        print(f"Generated {args.points} random parameters")
 
     pool = Pool(args.n_cpu)
     all_means = pool.map(process_one_case, lst)
@@ -459,7 +550,10 @@ if __name__ == "__main__":
             mismatches[mode],
         )
 
-    np.savetxt(f"parameters_{args.approximant_name}_{args.signal_name}_copr.dat", np.c_[qarr, chi1x_arr, chi1y_arr, chi1z_arr, chi2x_arr, chi2y_arr, chi2z_arr])
+    np.savetxt(
+        f"parameters_{args.approximant_name}_{args.signal_name}_copr.dat",
+        np.c_[qarr, chi1x_arr, chi1y_arr, chi1z_arr, chi2x_arr, chi2y_arr, chi2z_arr],
+    )
     ### Plots ###
 
     if args.plots:
@@ -471,7 +565,9 @@ if __name__ == "__main__":
         check_directory_exists_and_if_not_mkdir(plt_dir)
 
         res_path = args.name
-        params = np.genfromtxt(f"parameters_{args.approximant_name}_{args.signal_name}_copr.dat")
+        params = np.genfromtxt(
+            f"parameters_{args.approximant_name}_{args.signal_name}_copr.dat"
+        )
         q = params[:, 0]
         chi1_x = params[:, 1]
         chi1_y = params[:, 2]
@@ -479,7 +575,6 @@ if __name__ == "__main__":
         chi2_x = params[:, 4]
         chi2_y = params[:, 5]
         chi2_z = params[:, 6]
-
 
         nu = q / (1 + q) ** 2
         m1 = q / (1 + q)
@@ -499,14 +594,13 @@ if __name__ == "__main__":
             mm = np.array(mm)
 
             # Do not plot cases with errors
-            idx = np.where(mm<1.0)[0]
+            idx = np.where(mm < 1.0)[0]
             q_pl = q[idx]
             ap_pl = ap[idx]
             mm_M = mm_M[idx]
             mm = mm[idx]
 
             M = np.arange(10, 310, 10)
-
 
             # Spaghetti plot
             for mp in mm_M:
@@ -528,7 +622,7 @@ if __name__ == "__main__":
                 mm,
                 bins=np.logspace(start=np.log10(0.00001), stop=np.log10(1.0), num=50),
                 alpha=0.4,
-                label=f'{args.approximant_name}-{args.signal_name} (coprecessing frame)',
+                label=f"{args.approximant_name}-{args.signal_name} (coprecessing frame)",
             )
             plt.axvline(np.median(mm), c="C0", ls="--")
             plt.legend(loc="best")
@@ -549,7 +643,7 @@ if __name__ == "__main__":
                 mm,
                 bins=np.logspace(start=np.log10(0.00001), stop=np.log10(1.0), num=100),
                 alpha=0.4,
-                label=f'{args.approximant_name}-{args.signal_name}',
+                label=f"{args.approximant_name}-{args.signal_name}",
                 cumulative=True,
                 density=True,
                 histtype="step",
