@@ -851,9 +851,9 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
                 )
                 self.t_attach = t_attach
 
-            # We have seen this once, so just to guard against that
+            # We have seen this once, so just to guard against that.
             if t_attach < dynamics_fine[0, 0]:
-                t_attach = dynamics_fine[10, 0]
+                t_attach = dynamics_fine[min(10, len(dynamics_fine) - 1), 0]
 
             # # Step 3: compute the special calibration coefficients to tame zeros in some odd-m modes
             # input_value_fits = InputValueFits(
