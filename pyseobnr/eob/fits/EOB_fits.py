@@ -12,6 +12,11 @@ import numpy as np
 import qnm  # initializes the logging and prevents proper setup in __main__
 from scipy.interpolate import InterpolatedUnivariateSpline
 
+# Smallest value the BNS amplitude NQC correction may take along the dynamics.
+# Well below the values reached by healthy configurations, so that the bound
+# only acts on a correction heading for a sign change.
+NQC_MIN_AMPLITUDE_FACTOR = 0.1
+
 # Pre-cache the QNM interpolants
 modes_qnm = [(2, 2), (2, 1), (3, 3), (3, 2), (4, 4), (4, 3), (5, 5)]
 _qnm_cache = {}
@@ -387,6 +392,24 @@ def EOBCalculateNQCCoefficients_freeattach_BNS(
     if coeffs["a1"] > 2e4:
         coeffs["a1"] = 2e4
         fits_dict["amp"] = coeffs["a1"] * Q[0, 0]
+
+    # The correction is applied along the dynamics as 1 + q1 * a1 (only a1 is
+    # fitted here), so a negative a1 drives it through zero wherever
+    # q1 > 1 / |a1|. The amplitude then has a spurious null, its phase flips by
+    # pi there, and beyond it the mode is reconstructed with the wrong sign.
+    # This happens when the attachment sits at a radial turning point, where
+    # q1 -> 0 and a1 = (nra - amp) / (q1 * amp) is driven to large values by a
+    # vanishing denominator rather than by a large correction. Keep the
+    # correction positive along the whole dynamics; a1 > 0 needs no bound here,
+    # since q1 >= 0 can then only amplify (that is the clamp above).
+    if coeffs["a1"] < 0.0:
+        q1_max = np.max(q1)
+        a1_min = (NQC_MIN_AMPLITUDE_FACTOR - 1.0) / q1_max if q1_max > 0.0 else -np.inf
+        if coeffs["a1"] < a1_min:
+            coeffs["a1"] = a1_min
+            # nra = amp + a1 * Q[0, 0]: record the amplitude actually reached,
+            # since the fitted input value is no longer enforced.
+            fits_dict["amp"] = amp + coeffs["a1"] * Q[0, 0]
 
     # Now we (should) have calculated the a values.
     # We now compute the frequency NQCs (b1,b2) by solving Eq.(11) of T1100433v2
