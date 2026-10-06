@@ -290,10 +290,15 @@ def compute_dynamics_opt_tidal(
     dyn_fine = augment_dynamics(dyn_fine, chi_1, chi_2, m_1, m_2, H)
     t_peak = None
     if peak_omega:
-        intrp = CubicSpline(dyn_fine[:, 0], dyn_fine[:, -2])
-        left = dyn_fine[0, 0]
-        right = dyn_fine[-1, 0]
-        t_peak = iterative_refinement(intrp.derivative(), [left, right])
+        # Deliberate change to the v5HM baseline (integrate_ode.py): v5HM keeps the
+        # step past the frequency peak, so the splined d(omega)/dt changes sign and
+        # iterative_refinement locates the peak. Here that step is popped above (two
+        # pops if dprdt > -1e-3), so the peak lies beyond the last point, the spline
+        # has no root, and the search returns a spurious local minimum of
+        # |d(omega)/dt| -- or the midpoint of the window -- truncating up to ~300 M
+        # of the evolution for systems with e.g. a strong excitation of the 
+        # octupolar f-mode. The last point is the latest one with omega still rising.
+        t_peak = dyn_fine[-1, 0]
 
     if peak_pr:
         intrp = CubicSpline(dyn_fine[:, 0], dyn_fine[:, 3])
