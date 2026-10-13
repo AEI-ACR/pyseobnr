@@ -1071,11 +1071,12 @@ def compute_tidal_tapering_v5T(
             # Keep the original phase up till t_a - 12M
             new_phase[: idx_freq - idx_tapering] = phase[: idx_freq - idx_tapering]
 
-            # Keep the original amplitude times the windowing function up to the end
-            new_amp[: idx - idx_tapering] = (
-                amp[: idx - idx_tapering]
+            # Keep the inspiral amplitude times the window up to and including
+            # t_match, the last grid point at or before t_a, as for the (2,2) mode
+            new_amp[: idx - idx_tapering + 1] = (  # from t_IMR[idx_tapering] to t_match
+                amp[: idx - idx_tapering + 1]
                 * 1.0
-                / (1 + np.exp((t_IMR[idx_tapering:idx] - t_a - 15) / tau))
+                / (1 + np.exp((t_IMR[idx_tapering : idx + 1] - t_a - 15) / tau))
             )
 
             # Transition the phase smoothly with the frequeny reaching it's asymptotal value
@@ -1086,11 +1087,12 @@ def compute_tidal_tapering_v5T(
                 - 12 * delta_omega * (np.exp(-(t_freq - t_a + 12) / 12) - 1)
             )
 
-            # Taper the amplitude by linear extension of the amplitude
-            t_tapering = t_IMR[idx:]
-            new_amp[idx - idx_tapering :] = (
-                (amp_max + damp_max * (t_tapering - t_a))
-                * 1.0
+            # After t_match, i.e. strictly after t_a, continue the amplitude along
+            # its tangent at t_a, clipped at zero: a negative amplitude would flip
+            # the sign of the mode (a phase jump of pi) before the window removes it
+            t_tapering = t_IMR[idx + 1 :]  # all times after t_match, i.e. after t_a
+            new_amp[idx - idx_tapering + 1 :] = (  # the amplitude at those times
+                np.maximum(amp_max + damp_max * (t_tapering - t_a), 0.0)
                 / (1 + np.exp((t_tapering - t_a - 15) / tau))
             )
 

@@ -17,6 +17,7 @@ from ..eob.dynamics.postadiabatic_C_fast import (
     compute_combined_dynamics as compute_combined_dynamics_fast,
 )
 from ..eob.fits import GSF_amplitude_fits, NR_deltaT, NR_deltaT_NS, a6_NS, dSO
+from ..eob.fits.EOB_fits import NQC_MAX_AMPLITUDE_FACTOR
 from ..eob.fits.fits_Hamiltonian import NR_deltaT_Tidal
 from ..eob.hamiltonian import Hamiltonian
 from ..eob.utils.containers import EOBParams
@@ -856,6 +857,30 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
             if t_attach < dynamics_fine[0, 0]:
                 t_attach = dynamics_fine[min(10, len(dynamics_fine) - 1), 0]
 
+            # The amplitude NQC multiplies the mode by 1 + a1 * q1, with
+            # q1 = (p_r / (r * Omega))**2 and a1 fitted at the attachment, so q1
+            # should be largest there. After an octupolar f-mode resonance |p_r|
+            # can peak and fall back towards zero before the NR-fit attachment,
+            # which is then often clipped to the end of the dynamics, where
+            # p_r ~ 0 and a1 diverges. Attach instead at the first deep minimum of
+            # p_r (maximum of |p_r|), deep meaning that q1 there is more than twice
+            # its value at the attachment; shallower wiggles are ignored, and the
+            # merger model replaces everything after it. A monotonic plunge has no
+            # such minimum and keeps its attachment.
+            q1_fine = (  # q1 along the fine dynamics
+                dynamics_fine[:, 3] / (dynamics_fine[:, 1] * dynamics_fine[:, -2])
+            ) ** 2
+            idx_before = np.flatnonzero(t_fine <= t_attach)  # points up to t_attach
+            if len(idx_before) > 2:  # a minimum needs three points
+                dpr = np.diff(dynamics_fine[idx_before, 3])  # change of p_r per step
+                pr_minima = idx_before[  # finding peaks of |p_r|
+                    np.flatnonzero((dpr[:-1] < 0) & (dpr[1:] >= 0)) + 1
+                ]
+                q1_attach = np.interp(t_attach, t_fine, q1_fine)  # q1 at t_attach
+                turning = pr_minima[q1_fine[pr_minima] > 2.0 * q1_attach]  # deep ones
+                if len(turning):  # at least one deep minimum
+                    t_attach = t_fine[turning[0]]  # attach at the first one
+
             # # Step 3: compute the special calibration coefficients to tame zeros in some odd-m modes
             # input_value_fits = InputValueFits(
             #     self.m_1, self.m_2, [0.0, 0.0, self.chi_1], [0.0, 0.0, self.chi_2]
@@ -898,6 +923,27 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
                 self.chi_2,
                 self.kappaT,
             )
+
+            # The fit uses a few points around the attachment, but the NQC
+            # multiplies the whole inspiral. Switch the amplitude NQC off (a1 = 0)
+            # if it would amplify the mode by more than NQC_MAX_AMPLITUDE_FACTOR
+            # anywhere up to and including the attachment: either q1 was larger
+            # earlier (a radial excursion after an octupolar f-mode resonance,
+            # which a1 > 0 would turn into a spurious bump), or the bare amplitude
+            # at the attachment is below 1 / NQC_MAX_AMPLITUDE_FACTOR of the NR
+            # value (strongly anti-aligned systems, outside the NR calibration
+            # domain). The merger model then starts from the uncorrected
+            # amplitude. a1 <= 0 only reduces the amplitude and is bounded in
+            # EOBCalculateNQCCoefficients_freeattach_BNS.
+            a1 = self.nqc_coeffs[(2, 2)]["a1"]  # the only nonzero NQC coefficient
+            if a1 > 0.0:  # a1 <= 0 cannot amplify
+                dynamics_all = np.vstack((dynamics_low, dynamics_fine))
+                q1_all = (  # q1 along the whole inspiral
+                    dynamics_all[:, 3] / (dynamics_all[:, 1] * dynamics_all[:, -2])
+                ) ** 2
+                q1_max = np.max(q1_all[dynamics_all[:, 0] <= t_attach])  # up to t_a
+                if 1.0 + a1 * q1_max > NQC_MAX_AMPLITUDE_FACTOR:  # largest NQC factor
+                    self.nqc_coeffs[(2, 2)]["a1"] = 0.0  # NQC off everywhere
 
             # Apply NQC corrections to high sampling modes
             apply_nqc_corrections(hlms_fine, self.nqc_coeffs, polar_dynamics_fine)

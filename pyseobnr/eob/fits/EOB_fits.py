@@ -17,6 +17,11 @@ from scipy.interpolate import InterpolatedUnivariateSpline
 # only acts on a correction heading for a sign change.
 NQC_MIN_AMPLITUDE_FACTOR = 0.1
 
+# Largest factor by which the BNS amplitude NQC correction may amplify the
+# (2,2) mode up to and including the attachment. A correction asking for more
+# is switched off rather than clamped (see SEOBNRv5THM_opt).
+NQC_MAX_AMPLITUDE_FACTOR = 2.0
+
 # Pre-cache the QNM interpolants
 modes_qnm = [(2, 2), (2, 1), (3, 3), (3, 2), (4, 4), (4, 3), (5, 5)]
 _qnm_cache = {}
@@ -400,8 +405,9 @@ def EOBCalculateNQCCoefficients_freeattach_BNS(
     # This happens when the attachment sits at a radial turning point, where
     # q1 -> 0 and a1 = (nra - amp) / (q1 * amp) is driven to large values by a
     # vanishing denominator rather than by a large correction. Keep the
-    # correction positive along the whole dynamics; a1 > 0 needs no bound here,
-    # since q1 >= 0 can then only amplify (that is the clamp above).
+    # correction positive along the fine dynamics passed in here. a1 > 0 can
+    # only amplify; that is limited by the clamp above and by
+    # NQC_MAX_AMPLITUDE_FACTOR (see SEOBNRv5THM_opt).
     if coeffs["a1"] < 0.0:
         q1_max = np.max(q1)
         a1_min = (NQC_MIN_AMPLITUDE_FACTOR - 1.0) / q1_max if q1_max > 0.0 else -np.inf
