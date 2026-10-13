@@ -296,7 +296,7 @@ def compute_dynamics_opt_tidal(
         # pops if dprdt > -1e-3), so the peak lies beyond the last point, the spline
         # has no root, and the search returns a spurious local minimum of
         # |d(omega)/dt| -- or the midpoint of the window -- truncating up to ~300 M
-        # of the evolution for systems with e.g. a strong excitation of the 
+        # of the evolution for systems with e.g. a strong excitation of the
         # octupolar f-mode. The last point is the latest one with omega still rising.
         t_peak = dyn_fine[-1, 0]
 
