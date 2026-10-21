@@ -73,6 +73,10 @@ class PySEOBNRv5PyCBCPlugin:
         hp = FrequencySeries(hp.data.data[:], delta_f=hp.deltaF, epoch=hp.epoch)
         hc = FrequencySeries(hc.data.data[:], delta_f=hc.deltaF, epoch=hp.epoch)
 
+        # Enforce lower frequency cutoff
+        mask = hp.sample_frequencies < p["f22_start"]
+        hp.data[mask] = 0.0
+        hc.data[mask] = 0.0
         return hp, hc
 
 
