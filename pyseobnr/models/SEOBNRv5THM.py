@@ -1048,6 +1048,11 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
                         dynamics[minimum_start_idx, 0] - taper_length
                     ):
                         FFT_start_idx -= 1
+                    # For short signals, or a mode that still chirps slowly at its
+                    # SPA stop (wide SPA support), there is less than taper_length
+                    # in front of the earliest FFT start: start the FFT with the
+                    # dynamics instead of wrapping around to index -1
+                    FFT_start_idx = max(FFT_start_idx, 0)  # noqa: N806
 
                     # Compute the fine grid
                     t_new = np.arange(

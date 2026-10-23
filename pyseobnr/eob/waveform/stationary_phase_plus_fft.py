@@ -115,8 +115,10 @@ def get_SPA_spline_fast(
         stop_idx = stop_idx_time
         # SPA also stops where the mode frequency stops rising (df/dt <= 0);
         # one of the SPA-stop conditions of Eq. (12) in arXiv:2606.02690.
-        if not np.all(result_dfrequency[3:stop_idx] > 0):
-            stop_idx = np.where(result_dfrequency[3:stop_idx] <= 0)[0][0] + 1
+        # The stop point itself is checked too, as the support below is
+        # evaluated there.
+        if not np.all(result_dfrequency[3 : stop_idx + 1] > 0):
+            stop_idx = np.where(result_dfrequency[3 : stop_idx + 1] <= 0)[0][0] + 1
             # The +1 is because we started from index 3 and want to be
             # conservative and want to stop before we run into issues
 
@@ -294,8 +296,17 @@ def get_SPA_spline_fast(
             result_SPA[(ell, m)] = ampli_f * np.exp(1j * (psi_f))
 
         if (ell, m) == (2, 2):
-            # This is the time where f22(t_new[0]) = f_new[0]
-            absolute_start_time = t_new[0]
+            # This is the time where f22(t_new[0]) = f_new[0]. If the SPA of the
+            # 22-mode ends before f_new[0], t_new is empty (the whole mode
+            # comes from the FFT) and f22 reaches f_new[0] after the SPA stop
+            if np.size(t_new) > 0:
+                absolute_start_time = t_new[0]
+            else:
+                absolute_start_time = np.interp(
+                    f_new[0],
+                    result_frequency[start_idx:stop_idx],
+                    t_old[start_idx:stop_idx],
+                )
 
     return result_SPA, start_idx_fft
 
@@ -352,6 +363,8 @@ def compute_fd_polarizations_via_spa_plus_fft(
                 dynamics[start_idx_fft[ell, m], 0] - taper_length
             ):
                 start_idx_fft_ellm -= 1
+            # as for the FFT_start_idx of the model: never before the first sample
+            start_idx_fft_ellm = max(start_idx_fft_ellm, 0)
 
             mode = hlms_full[(ell, m)][start_idx_fft_ellm:]
             N_filled = np.size(result_SPA[(ell, m)])
