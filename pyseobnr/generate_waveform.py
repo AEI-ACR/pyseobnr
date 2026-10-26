@@ -954,12 +954,6 @@ class GenerateWaveform:
             parameters["CES41"] = parameters["CES42"]
             parameters["CES42"] = aux_lambda
             # end swap the tidal parameters
-
-            if parameters["stationary_phase_approximation"]:
-                # For the SPA+FFT model we just add pi to phi_ref
-                # for the swap of the masses, so we don't need to compute all
-                # negative m-modes
-                self.parameters["phi_ref"] += np.pi
         else:
             self.swap_masses = False
 
@@ -1372,6 +1366,13 @@ class GenerateWaveform:
                     frequency_array=self.parameters["frequency_array"]
                     * (Mtot * lal.MTSUN_SI)
                 )
+                if "conditioning_tapers" in self.parameters:
+                    settings.update(
+                        conditioning_tapers=np.asarray(
+                            self.parameters["conditioning_tapers"]
+                        )
+                        / (Mtot * lal.MTSUN_SI)
+                    )
 
         settings.update(f_ref=self.parameters["f_ref"])
 
@@ -1431,9 +1432,8 @@ class GenerateWaveform:
         # If masses are swapped to satisfy the m1/m2>=1 convention, this implies a
         # pi rotation on the orbital plane, which translates into a minus sign for the odd modes.
         if self.swap_masses:
-            # For the SPA+FFT model we just add pi to phi_ref in _validate_parameters,
-            # for the swap of the masses, so we don't need to compute all
-            # negative m-modes
+            # For the SPA+FFT model, generate_fd_polarizations_stationary_phase_approximation
+            # adds pi to phi_ref instead
             if not settings.get("stationary_phase_approximation", False):
                 for ell, emm in hlm_dict.keys():
                     if np.abs(emm) % 2 != 0:
@@ -2102,6 +2102,13 @@ class GenerateWaveform:
         lowered (extra inspiral) so the SPA is clean near the requested start
         frequency.
 
+        The late inspiral and merger are Fourier transformed from a time series
+        sampled at ``1 / deltaT``, but at least at ``2 f_max`` (4096 Hz for
+        ``f_max = 2048``); the output frequencies do not depend on it. For compact
+        systems whose merger frequency is close to or above ``f_max`` (e.g. BNS), a
+        smaller ``deltaT`` (``1/8192`` or ``1/16384`` s) reduces the aliasing of the
+        merger into the band, at a cost of a few per cent in run time.
+
         Returns
         -------
         (h_plus, h_cross, frequencies)
@@ -2118,6 +2125,20 @@ class GenerateWaveform:
             is abruptly truncated. If ``f_max`` is below the ringdown frequency the
             frequency-domain signal may be aliased.
         """
+        # The working values of the SPA path (SPA flag, deltaT/deltaF, frequency
+        # grids, f22_start lowered by the SimInspiralFD buffer) reach the model
+        # through self.parameters: restore the user's parameters afterwards so that
+        # the instance can be reused (the buffer would otherwise compound on every
+        # call, and TD/FD calls would take the SPA branch).
+        parameters_at_entry = self.parameters.copy()
+        try:
+            return self._generate_fd_polarizations_stationary_phase_approximation()
+        finally:
+            self.parameters.clear()
+            self.parameters.update(parameters_at_entry)
+
+    def _generate_fd_polarizations_stationary_phase_approximation(self):
+        """See :py:meth:`.generate_fd_polarizations_stationary_phase_approximation`."""
         if self.parameters["approximant"] not in ["SEOBNRv5THM"]:
             raise ValueError(
                 "Currently only SEOBNRv5THM supports the SPA + FFT method. Please choose this approximant."
@@ -2256,11 +2277,19 @@ class GenerateWaveform:
         )
 
         self.parameters["f22_start"] = fstart
+        # The model tapers the start of its modes as SimInspiralTDConditionStage1
+        # and 2 taper the time-domain waveform in generate_fd_polarizations
+        self.parameters["conditioning_tapers"] = (
+            extra_time_fraction * tchirp + textra,
+            1.0 / f_min,
+        )
 
         _, hlm_dict = self.generate_td_modes()
 
         incl = self.parameters["inclination"]
-        phi = self.parameters["phi_ref"]
+        # Swapped masses are a pi rotation in the orbital plane; the SPA modes are
+        # not sign-flipped in generate_td_modes, so rotate phi_ref instead
+        phi = self.parameters["phi_ref"] + (np.pi if self.swap_masses else 0.0)
 
         n_freqs = len(self.parameters["frequency_array"])
         hp = np.zeros(n_freqs, dtype=np.complex128)

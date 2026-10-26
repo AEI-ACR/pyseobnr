@@ -1011,7 +1011,7 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
                 frequencies = self.settings["frequency_array"]
                 frequencies_size = np.size(frequencies)
 
-                self.result_SPA, self.start_idx_fft = get_SPA_spline_fast(
+                self.result_SPA, self.start_idx_fft, support = get_SPA_spline_fast(
                     t_old=dynamics[:, 0],
                     f_new=frequencies,
                     modes_dict=hlms_joined,
@@ -1019,6 +1019,7 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
                     adiabacity_epsilon=0.01,
                     t_min=t_attach - 500,
                     t_attachment=t_attach,
+                    conditioning_tapers=self.settings.get("conditioning_tapers"),
                 )
 
                 # It can happen for low-mass systems, that the region where
@@ -1035,18 +1036,24 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
                     self.success = True
 
                 else:
-                    taper_length = 500
-
-                    minimum_start_idx = np.min(
-                        [self.start_idx_fft[ellm] for ellm in self.start_idx_fft]
+                    # Taper the start of the FFT of each mode over 500 M, or over
+                    # its SPA support at the stop if longer (slowly chirping modes:
+                    # a short taper leaks into the frequencies the FFT is used for)
+                    taper_length = {
+                        key: max(
+                            500.0, min(support[key], dynamics[-1, 0] - dynamics[0, 0])
+                        )
+                        for key in self.start_idx_fft
+                    }
+                    t_FFT_start = min(
+                        dynamics[self.start_idx_fft[key], 0] - taper_length[key]
+                        for key in self.start_idx_fft
                     )
                     # Step 9: interpolate the late-inspiral-modes onto the desired spacing
                     FFT_start_idx = np.searchsorted(  # noqa: N806
-                        dynamics[:, 0], (dynamics[minimum_start_idx, 0] - taper_length)
+                        dynamics[:, 0], t_FFT_start
                     )
-                    if dynamics[FFT_start_idx, 0] > (
-                        dynamics[minimum_start_idx, 0] - taper_length
-                    ):
+                    if dynamics[FFT_start_idx, 0] > t_FFT_start:
                         FFT_start_idx -= 1
                     # For short signals, or a mode that still chirps slowly at its
                     # SPA stop (wide SPA support), there is less than taper_length
@@ -1054,10 +1061,11 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
                     # dynamics instead of wrapping around to index -1
                     FFT_start_idx = max(FFT_start_idx, 0)  # noqa: N806
 
-                    # Compute the fine grid
-                    t_new = np.arange(
-                        dynamics[FFT_start_idx, 0], dynamics[-1, 0], self.delta_T
-                    )
+                    # Compute the fine grid: the samples of the time-domain model
+                    # (dynamics[0, 0] + k delta_T) from FFT_start_idx on, so that the
+                    # FFT of a mode does not depend on which other modes are computed
+                    t_new = np.arange(dynamics[0, 0], dynamics[-1, 0], self.delta_T)
+                    t_new = t_new[t_new >= dynamics[FFT_start_idx, 0]]
 
                     hlms_old = {
                         key: hlms_joined[key][FFT_start_idx:] for key in hlms_joined
@@ -1105,6 +1113,7 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
                         self.result_SPA,
                         self.start_idx_fft,
                         dynamics,
+                        conditioning_tapers=self.settings.get("conditioning_tapers"),
                     )
 
                     self.t = 0.0

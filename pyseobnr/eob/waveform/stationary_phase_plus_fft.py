@@ -8,6 +8,25 @@ from scipy.fft import fftfreq, fft
 from scipy.interpolate import CubicSpline
 
 
+def conditioning_window(dt: np.ndarray, tapers) -> np.ndarray:
+    """The start tapers of LAL's SimInspiralTDConditionStage1 and 2: a product of
+    rising Hann windows of lengths ``tapers``, as a function of the time ``dt``
+    since the start of the dynamics (same units)."""
+    window = np.ones_like(dt)
+    for length in tapers:
+        rising = dt < length
+        window[rising] *= 0.5 - 0.5 * np.cos(np.pi * dt[rising] / length)
+    return window
+
+
+def _spa_support(dfrequency):
+    """Two standard deviations of the SPA integrand at a point with frequency
+    derivative ``dfrequency``; infinite (no SPA, FFT only) if df/dt <= 0."""
+    if dfrequency > 0:
+        return 2.0 / np.sqrt(2 * np.pi * dfrequency)
+    return np.inf
+
+
 def get_SPA_spline_fast(
     t_old: np.ndarray,
     f_new: np.ndarray,
@@ -16,6 +35,7 @@ def get_SPA_spline_fast(
     adiabacity_epsilon: np.float64,
     t_min: np.float64,
     t_attachment: np.float64,
+    conditioning_tapers=None,
 ) -> dict[tuple[int, int], Any]:
     """A way to generate the SPA FD waveform for each mode based on the sparse
     dynamics array, while checking some proxys for the accuracy of the SPA on
@@ -34,9 +54,12 @@ def get_SPA_spline_fast(
         t_min (np.float64): The maximal time until which we would evaluate the
             waveform to have the pre-merger model be contained in the FFT part
         t_attachment (np.float64): The time of merger/peak of the 22-mode
+        conditioning_tapers: The lengths of the start tapers of the time-domain
+            conditioning (see :py:func:`conditioning_window`), or None for no taper
 
     Returns:
-        dict[tuple[int, int], Any]: _description_
+        The SPA modes, the dynamics index from which on each mode is Fourier
+        transformed, and the SPA support (in M) at the stop of each mode.
     """
 
     num_sparse_dynamics = np.size(t_old)
@@ -63,6 +86,8 @@ def get_SPA_spline_fast(
     frequencies_SPA = {}
     # The idx from which we start the FFT for each mode
     start_idx_fft = {}
+    # The SPA support at the stop of each mode
+    support_fft = {}
 
     # The stop_idx is set by either the adiabacity parameter becoming too big
     # or us reaching the region which we would like to compute via the FFT
@@ -72,12 +97,7 @@ def get_SPA_spline_fast(
     if t_min < t_old[stop_idx_time]:
         stop_idx_time -= 1
 
-    absolute_start_time = t_old[0]
-
-    # The sorted(modes_dict, key=lambda x: x != (2,2)) makes the for-loop go over
-    # the 22-mode first (if included) which is needed because we want to change
-    # the absolute_start_time to be when the 22-mode hits f_new[0] = f22-start
-    for ell, m in sorted(modes_dict, key=lambda x: x != (2, 2)):
+    for ell, m in modes_dict:
         item = modes_dict[(ell, m)]
 
         # This is our carried mode
@@ -126,15 +146,16 @@ def get_SPA_spline_fast(
         # Gaussian integrand; sets how much extra we must keep for the FFT. Cf. the
         # 3-sigma (~99% volume) SPA support in Eq. (11) of arXiv:2606.02690 (here the
         # prefactor is 2, not 3).
-        integrand_support = 2.0 / np.sqrt(twoPi * result_dfrequency[stop_idx])
+        integrand_support = _spa_support(result_dfrequency[stop_idx])
 
         # If the merger enters the SPA integrand support the SPA waveform degrades,
         # so step back by ~3 support widths. This is the "support reaches the merger"
         # SPA-stop condition, cf. Eq. (12) of arXiv:2606.02690.
         if (t_attachment - t_old[stop_idx]) < integrand_support:
             ref = t_old[stop_idx]
-            stop_idx = np.searchsorted(t_old, (ref - 3 * integrand_support))
-            integrand_support = 2.0 / np.sqrt(twoPi * result_dfrequency[stop_idx])
+            # (not before point 3, from where on df/dt > 0 is checked)
+            stop_idx = max(np.searchsorted(t_old, (ref - 3 * integrand_support)), 3)
+            integrand_support = _spa_support(result_dfrequency[stop_idx])
 
         # Start the FFT segment a few support widths before the SPA stop so the
         # transition frequency is faithfully resolved; cf. the FFT-start choice in
@@ -143,6 +164,7 @@ def get_SPA_spline_fast(
         start_idx_fft[(ell, m)] = np.searchsorted(
             t_old, (t_old[stop_idx] - 5 * integrand_support)
         )
+        support_fft[(ell, m)] = integrand_support
 
         # Define the maximum frequency of the SPA as the waveform frequency
         # on the coarse dynamics grid where we reach our threshold
@@ -156,82 +178,12 @@ def get_SPA_spline_fast(
         start_idx = np.max((np.searchsorted(result_frequency, f_new[0]) - 2, 0))
         start_ellm = 0
 
-        # The m > 2 modes will start at a higher frequency than f_new[0]
-        # So we will pad with zeros in the beginning and try to replicate
-        # the conditioning
+        # The m > 2 modes start above f_new[0], at their frequency at the start of
+        # the dynamics (zero below), and are tapered there like the time-domain
+        # waveform is by the conditioning of generate_fd_polarizations (below)
         if result_frequency[start_idx] > f_new[0]:
-            f_start_ellm = (
-                -intrp_phase.eval_deriv_e_vector([absolute_start_time])
-                + m * intrp_orb.eval_deriv_e_vector([absolute_start_time])
-            )[0] / twoPi
-            df_start_ellm = (
-                -intrp_phase.eval_deriv2_e_vector([absolute_start_time])
-                + m * intrp_orb.eval_deriv2_e_vector([absolute_start_time])
-            )[0] / twoPi
-
-            # We need a positive frequency derivative for the SPA conditioning
-            if df_start_ellm < 1e-20:
-                df_start_ellm = 1e-20
-
-            start_ellm = np.searchsorted(f_new, f_start_ellm)
-            start_idx = np.max((np.searchsorted(t_old, absolute_start_time) - 2, 0))
-            if f_new[start_ellm] < f_start_ellm:
-                start_ellm += 1
-
-            # Making a guess for the conditioned frequencies using the SPA
-            time_window = 3.0 * 2 / f_new[0] + 0.1 * (
-                t_old[-1] - absolute_start_time
-            )  # 3 cycles of the starting frequency
-
-            f_conditioning_start_ellm = f_start_ellm - df_start_ellm * time_window
-            amp_start_ellm = intrp_amp.eval_e_vector([absolute_start_time])[0]
-            phase_start_ellm = (
-                -intrp_phase.eval_e_vector([absolute_start_time])[0]
-                + m * intrp_orb.eval_e_vector([absolute_start_time])[0]
-            )
-
-            conditioning_start_ellm = np.searchsorted(f_new, f_conditioning_start_ellm)
-            if f_new[conditioning_start_ellm] < f_conditioning_start_ellm:
-                conditioning_start_ellm += 1
-
-            if conditioning_start_ellm < start_ellm:
-                f_eval_conditioning = f_new[conditioning_start_ellm:start_ellm]
-                time_f_conditioning = (
-                    f_eval_conditioning - f_start_ellm
-                ) / df_start_ellm
-                time_f_conditioning_phase = time_f_conditioning
-
-                amp_conditioning_SPA = (
-                    amp_start_ellm
-                    / 2
-                    / np.sqrt(df_start_ellm)
-                    * (1.0 + np.cos(np.pi / time_window * time_f_conditioning))
-                )
-                phase_conditioning_SPA = (
-                    Pio4
-                    + phase_start_ellm
-                    + 2
-                    * np.pi
-                    * (
-                        f_start_ellm * time_f_conditioning_phase
-                        + 0.5 * df_start_ellm * time_f_conditioning_phase**2
-                    )
-                    - 2
-                    * np.pi
-                    * f_eval_conditioning
-                    * (time_f_conditioning_phase + absolute_start_time - t_attachment)
-                )
-
-                conditioning_SPA = amp_conditioning_SPA * np.exp(
-                    1j * phase_conditioning_SPA
-                )
-
-                frequencies_zero_ellm = np.pad(
-                    conditioning_SPA, (conditioning_start_ellm, 0)
-                )
-
-            else:
-                frequencies_zero_ellm = np.zeros(start_ellm, np.complex128)
+            start_idx = 3  # df/dt > 0 is checked from point 3 on
+            start_ellm = np.searchsorted(f_new, result_frequency[start_idx])
 
         if start_idx >= stop_idx:
             result_SPA[(ell, m)] = []
@@ -240,8 +192,12 @@ def get_SPA_spline_fast(
             continue
 
         # We try to extend by two data points to have better
-        # derivatives in the spline
+        # derivatives in the spline, as long as the frequency keeps rising
         stop_idx = np.min((stop_idx + 2, num_sparse_dynamics))
+        while (stop_idx - start_idx > 2) and (
+            result_frequency[stop_idx - 1] <= result_frequency[stop_idx - 2]
+        ):
+            stop_idx -= 1
 
         # This is how many points we'll be using for the interpolation
         n_old = stop_idx - start_idx
@@ -282,33 +238,12 @@ def get_SPA_spline_fast(
             - twoPi * frequencies_SPA[(ell, m)] * (t_new - t_attachment)
         )
         ampli_f = result_amp_new / np.sqrt(abs(result_dfrequency_new))
+        if conditioning_tapers is not None:
+            ampli_f *= conditioning_window(t_new - t_old[0], conditioning_tapers)
 
-        if start_ellm > 0:
-            result_SPA[(ell, m)] = np.concatenate(
-                (
-                    frequencies_zero_ellm,
-                    ampli_f * np.exp(1j * (psi_f)),
-                )
-            )
-            if conditioning_start_ellm < start_ellm:
-                frequencies_SPA[(ell, m)] = f_new[: start_ellm + ind_max_SPA]
-        else:
-            result_SPA[(ell, m)] = ampli_f * np.exp(1j * (psi_f))
+        result_SPA[(ell, m)] = np.pad(ampli_f * np.exp(1j * (psi_f)), (start_ellm, 0))
 
-        if (ell, m) == (2, 2):
-            # This is the time where f22(t_new[0]) = f_new[0]. If the SPA of the
-            # 22-mode ends before f_new[0], t_new is empty (the whole mode
-            # comes from the FFT) and f22 reaches f_new[0] after the SPA stop
-            if np.size(t_new) > 0:
-                absolute_start_time = t_new[0]
-            else:
-                absolute_start_time = np.interp(
-                    f_new[0],
-                    result_frequency[start_idx:stop_idx],
-                    t_old[start_idx:stop_idx],
-                )
-
-    return result_SPA, start_idx_fft
+    return result_SPA, start_idx_fft, support_fft
 
 
 def compute_fd_polarizations_via_spa_plus_fft(
@@ -322,6 +257,7 @@ def compute_fd_polarizations_via_spa_plus_fft(
     result_SPA,
     start_idx_fft,
     dynamics,
+    conditioning_tapers=None,
 ):
     """The function to combine the SPA of the inspiral with the FFT of the
     late-inspiral, pre-merger and post-merger tapering for SEOBNRv5THM,
@@ -332,12 +268,14 @@ def compute_fd_polarizations_via_spa_plus_fft(
         hlms_full (dict): The full waveform modes of the tapered pre-merger waveform (corresponding to t_full)
         t_new (np.ndarray): The fine equidistant dynamics time grid
         delta_T (float): The time step of both t_full and t_new
-        taper_length (float): The length of the tapering for the conditioning of the FFT
+        taper_length (dict): The length of the tapering at the start of the FFT of each mode
         t_attach (float): The attachment time of SEOBNRv5THM
         frequencies (np.ndarray): The frequencies on which we want to evaluate the final FD waveform
         result_SPA (dict): The FD waveform modes of the SPA evaluated on the frequencies up to the transition-frequency
         start_idx_fft (dict): The starting indices for the FFT regions of each mode as a function of frequency
         dynamics (np.ndarray): The dynamics array on the fine grid t_new
+        conditioning_tapers: The lengths of the start tapers of the time-domain
+            conditioning (see :py:func:`conditioning_window`), or None for no taper
 
     Returns:
         waveform_modes (dict): The FD waveform modes using SPA and FFT combined, evaluated on frequencies
@@ -349,34 +287,46 @@ def compute_fd_polarizations_via_spa_plus_fft(
     # smooth transition and avoid edge effects in the FFT
     waveform_modes = {}
     num_fine_waveform = np.size(t_full)
-    window_length = int(np.floor(taper_length / delta_T))
-    window = 0.5 - 0.5 * np.cos(np.pi / window_length * np.arange(window_length))
     for ell, m in hlms_full:
 
         # We only need to do something if the FFT region
         # is non-empty
         if np.size(frequencies) > np.size(result_SPA[(ell, m)]):
 
-            t_FFT_start = dynamics[start_idx_fft[ell, m], 0] - taper_length
+            t_FFT_start = dynamics[start_idx_fft[ell, m], 0] - taper_length[(ell, m)]
             start_idx_fft_ellm = np.searchsorted(t_new, t_FFT_start)
-            if t_new[start_idx_fft_ellm] > (
-                dynamics[start_idx_fft[ell, m], 0] - taper_length
-            ):
+            if t_new[start_idx_fft_ellm] > t_FFT_start:
                 start_idx_fft_ellm -= 1
             # as for the FFT_start_idx of the model: never before the first sample
             start_idx_fft_ellm = max(start_idx_fft_ellm, 0)
 
             mode = hlms_full[(ell, m)][start_idx_fft_ellm:]
             N_filled = np.size(result_SPA[(ell, m)])
-
-            mode[:window_length] = mode[:window_length] * window
-
             num_fine_waveform_ellm = num_fine_waveform - start_idx_fft_ellm
+
+            # A segment that would start before the dynamics (short signals) starts
+            # with them instead; it is then tapered as the time-domain waveform is by
+            # the conditioning, and padded more, as its FFT is used down to ~f_min
+            starts_with_dynamics = t_FFT_start < dynamics[0, 0]
+            if starts_with_dynamics and conditioning_tapers is not None:
+                mode *= conditioning_window(
+                    t_new[start_idx_fft_ellm]
+                    + delta_T * np.arange(num_fine_waveform_ellm)
+                    - dynamics[0, 0],
+                    conditioning_tapers,
+                )
+            else:
+                window_length = int(np.floor(taper_length[(ell, m)] / delta_T))
+                window = 0.5 - 0.5 * np.cos(
+                    np.pi / window_length * np.arange(window_length)
+                )
+                mode[:window_length] = mode[:window_length] * window
 
             # Next we want to pad to a power of two to get free resolution and
             # have a correct f_max
             # Compute next power of two
-            next_pow2 = 1 << int(num_fine_waveform_ellm - 1).bit_length()
+            pad_factor = 4 if starts_with_dynamics else 1
+            next_pow2 = 1 << int(pad_factor * num_fine_waveform_ellm - 1).bit_length()
             # Compute padding size
             pad_width = next_pow2 - num_fine_waveform_ellm
             # Pad with zeros at the end
