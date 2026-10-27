@@ -857,9 +857,8 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
 
                 # Transition between BNS and BBH case
                 scale = SmoothTransitionFunction(self.kappaT, a=10.0, b=20.0, flip=True)
-                t_attach = self.t_attach_BBH * scale + self.t_attach_predicted * (
-                    1 - scale
-                )
+                # Transition between BNS and BBH case
+                t_attach = self.t_attach_BBH * scale + t_attach * (1 - scale)
                 self.t_attach = t_attach
 
             # We have seen this once, so just to guard against that.
