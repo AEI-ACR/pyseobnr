@@ -22,6 +22,7 @@ from ..eob.fits.fits_Hamiltonian import NR_deltaT_Tidal
 from ..eob.hamiltonian import Hamiltonian
 from ..eob.utils.containers import EOBParams
 from ..eob.utils.universal_relations import (
+    LowestFmodeResonance,
     NSStoppingConditions,
     SmoothTransitionFunction,
     UniversalRelationlambda3TidalVSlambda2Tidal,
@@ -267,11 +268,17 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
             "f_ref", omega0 / (self.M * lal.MTSUN_SI * np.pi)
         )
 
-        # Chosen arbitrarily as a point where a lot of the NR simulations start
-        omega_min = 0.015
-        if omega0 > omega_min:
+        # Start at omega = 0.015 at the latest, chosen arbitrarily as a point where
+        # a lot of the NR simulations start, and outside 1.4 times the radius
+        # r = omega^(-2/3) of the first f-mode resonance (omega <= 0.60 omega_res_min),
+        # where the post-adiabatic route hands over to the ODE for the same reason:
+        # closer to it the tidal response is no longer adiabatic, and for
+        # deformable, counter-rotating stars the circular orbits already end there.
+        self.omega_res_min = LowestFmodeResonance(self)
+        omega_start = min(omega0, 0.015, self.omega_res_min / 1.4**1.5)
+        if omega_start < omega0:
             logger.warning("Short waveform, changing omega0")
-            omega0 = omega_min
+            omega0 = omega_start
         self.f0 = omega0 / (self.M * lal.MTSUN_SI * np.pi)
         self.omega0 = omega0
 
@@ -657,8 +664,8 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
             r_stop = -1
 
         # We also use stopping conditions based on the peak 22 orbital frequency
-        omega_stop_NR, omega_stop_resonance, omega_stop_resonance_pa = (  # noqa: N806
-            NSStoppingConditions(self.eob_pars)
+        omega_stop_NR, omega_stop_resonance = NSStoppingConditions(  # noqa: N806
+            self.eob_pars
         )
 
         # Step 1: compute the dynamics
@@ -707,7 +714,7 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
                     Tidal=True,
                     omega_stop_NR=omega_stop_NR,
                     omega_stop_resonance=omega_stop_resonance,
-                    omega_stop_resonance_pa=omega_stop_resonance_pa,
+                    omega_stop_resonance_pa=self.omega_res_min,
                 )
                 # print(np.shape(dynamics_low))
 

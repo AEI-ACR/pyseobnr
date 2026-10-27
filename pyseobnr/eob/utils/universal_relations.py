@@ -379,6 +379,29 @@ def MomentOfInertia(lambda2bar, chi):
 #
 
 
+def LowestFmodeResonance(tidal):
+    """Returns the instantaneous orbital frequency of the first f-mode resonance the
+    inspiral meets, over the 22 and 33 f-modes of both bodies, or infinity if neither
+    body has one (the convention for a black hole is omega0lTidal = 0.0).
+
+    Assumes the tidal parameters have already been rescaled by the respective X_i's
+
+    Unlike omega_stop_resonance of NSStoppingConditions, where the ODE stops, this
+    includes the 33 f-mode, which for a BNS is met before the 22 one.
+
+    Args:
+        tidal: Anything carrying omega02Tidal1, spinshiftomega02Tidal1, ...,
+            spinshiftomega03Tidal2, e.g. EOBpars.tidal_params or the model itself
+    """
+    resonances = (
+        (tidal.omega02Tidal1 + tidal.spinshiftomega02Tidal1) / 2,
+        (tidal.omega02Tidal2 + tidal.spinshiftomega02Tidal2) / 2,
+        (tidal.omega03Tidal1 + tidal.spinshiftomega03Tidal1) / 3,
+        (tidal.omega03Tidal2 + tidal.spinshiftomega03Tidal2) / 3,
+    )
+    return min((omega for omega in resonances if omega > 0), default=np.inf)
+
+
 def NSStoppingConditions(EOBpars):
     """Returns the stopping conditions for BNS, NSBH binaries due to tidal effects,
     in particular [omega_NR,omega_Resonance] the instantaneous orbital frequency where NR
@@ -448,19 +471,4 @@ def NSStoppingConditions(EOBpars):
     if omega22_NR == 0:
         omega22_NR = 1.0
 
-    # The outermost resonance over BOTH multipoles, returned separately so that
-    # only the post-adiabatic hand-over can use it and the ODE's r_test keeps
-    # its l = 2 value.
-    candidates_pa = [
-        c
-        for c in (
-            (omega02Tidal1 + spinshiftomega02Tidal1) / 2,
-            (omega02Tidal2 + spinshiftomega02Tidal2) / 2,
-            (omega03Tidal1 + spinshiftomega03Tidal1) / 3,
-            (omega03Tidal2 + spinshiftomega03Tidal2) / 3,
-        )
-        if c > 0
-    ]
-    omega_stop_resonance_pa = min(candidates_pa) if candidates_pa else 1.0
-
-    return [omega22_NR / 2, omega_stop_resonance, omega_stop_resonance_pa]
+    return [omega22_NR / 2, omega_stop_resonance]
