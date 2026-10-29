@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 """
-Contains functions associated with evolving the equations of motion
+Contains functions associated with evolving the equations of motion of the
+aligned-spin tidal model SEOBNRv5THM, see Sec. II A of [Haberland2025]_.
 """
 
 import numpy as np
@@ -20,6 +21,10 @@ evolve = odeiv2.pygsl_lite_odeiv2_evolve
 
 
 class control_y_new(_control):
+    """GSL standard step-size control with the absolute and relative tolerances
+    ``eps_abs`` and ``eps_rel``, applied to the state and its derivative
+    (``a_y = a_dydt = 1``)."""
+
     def __init__(self, eps_abs, eps_rel):
         a_y = 1
         a_dydt = 1
@@ -56,6 +61,7 @@ def augment_dynamics(dynamics, chi_1, chi_2, m_1, m_2, H):
 
 @jit(nopython=True)
 def h_max(r):
+    """Maximal step size as a function of the separation; not used (always 1)."""
     return 1
 
 
@@ -113,6 +119,11 @@ def compute_dynamics_opt_tidal(
         omega_stop_resonance (float): f-mode resonance angular frequency; sets the
             radius r_test = max(5, omega_stop_resonance ** (-2/3) * 1.1) below which
             the termination conditions are evaluated.
+
+    The integration stops at the first maximum of the orbital frequency (at any
+    separation), or, below r_test, when the separation or the tortoise radial
+    momentum starts to grow, at r_stop, or when the circular orbital frequency
+    exceeds 1 below r = 3.
 
     Returns:
         np.array, np.array: coarse and fine augmented dynamics arrays, with columns

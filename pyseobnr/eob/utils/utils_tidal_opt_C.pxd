@@ -3,8 +3,10 @@
 # cython: profile=False, linetrace=False, cpow=True
 
 """
-Additional utility functions to compute the dynamical tides due to f-mode resonance,
-which directly influence the dynamics, as well as the PN contributions
+Declarations of the tidal contributions to the A potential used by the SEOBNRv5THM
+Hamiltonian, implemented and documented in ``utils_tidal_opt_C.pyx``: the
+contribution of one body (``num`` = 1 or 2) at the separation ``r`` and its first
+and second r-derivatives.
 """
 
 from pyseobnr.eob.utils.containers cimport EOBParams

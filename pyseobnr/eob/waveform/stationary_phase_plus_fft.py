@@ -1,3 +1,14 @@
+"""
+Frequency-domain modes of SEOBNRv5THM with the stationary phase approximation (SPA)
+combined with a fast Fourier transform (FFT), see [Haberland2026]_.
+
+Each mode is evaluated with the SPA (:py:func:`get_SPA_spline_fast`) on the sparse
+dynamics as long as the SPA is accurate, and with an FFT of the tapered time-domain
+mode for the late inspiral and merger
+(:py:func:`compute_fd_polarizations_via_spa_plus_fft`); the two parts are joined at a
+transition frequency chosen for each mode.
+"""
+
 from __future__ import annotations
 
 from typing import Any
@@ -36,7 +47,7 @@ def get_SPA_spline_fast(
     t_min: np.float64,
     t_attachment: np.float64,
     conditioning_tapers=None,
-) -> dict[tuple[int, int], Any]:
+) -> tuple[dict, dict, dict]:
     """A way to generate the SPA FD waveform for each mode based on the sparse
     dynamics array, while checking some proxys for the accuracy of the SPA on
     the fly and terminating it appropriately to be then combined with the FFT
@@ -272,8 +283,10 @@ def compute_fd_polarizations_via_spa_plus_fft(
         t_attach (float): The attachment time of SEOBNRv5THM
         frequencies (np.ndarray): The frequencies on which we want to evaluate the final FD waveform
         result_SPA (dict): The FD waveform modes of the SPA evaluated on the frequencies up to the transition-frequency
-        start_idx_fft (dict): The starting indices for the FFT regions of each mode as a function of frequency
-        dynamics (np.ndarray): The dynamics array on the fine grid t_new
+        start_idx_fft (dict): For each mode, the index of the dynamics from which on the mode is Fourier
+            transformed, as returned by :py:func:`get_SPA_spline_fast`
+        dynamics (np.ndarray): The dynamics array (coarse and fine parts) from which the SPA was computed;
+            only its time column is used
         conditioning_tapers: The lengths of the start tapers of the time-domain
             conditioning (see :py:func:`conditioning_window`), or None for no taper
 

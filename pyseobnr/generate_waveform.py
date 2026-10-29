@@ -232,13 +232,12 @@ def generate_modes_opt(
             which parametrizes the orbit within the Keplerian (relativistic)
             parametrization. Defaults to 0 (periastron)
         lambda2Tidal1 (float, optional):
-            Quadrupolar adiabatic tidal deformability of primary
-            = (2/3 k2/C^5) in units of m1 for ``SEOBNRv5THM``.
-            Defaults to 0 (BH case)
+            Dimensionless quadrupolar adiabatic tidal deformability of the primary,
+            :math:`\\Lambda_2 = \\frac{2}{3} k_2 C^{-5}`, used by ``SEOBNRv5THM``.
+            Defaults to 0 (black hole)
         lambda2Tidal2 (float, optional):
-            Quadrupolar adiabatic tidal deformability of secondary
-            = (2/3 k2/C^5) in units of m2 for ``SEOBNRv5THM``.
-            Defaults to 0 (BH case)
+            Dimensionless quadrupolar adiabatic tidal deformability of the secondary,
+            used by ``SEOBNRv5THM``. Defaults to 0 (black hole)
         approximant (SupportedApproximants, optional): The approximant to use.
             Defaults to "SEOBNRv5HM"
         settings (Dict[Any,Any], optional): Additional settings to pass to the
@@ -248,12 +247,16 @@ def generate_modes_opt(
             where all tidal parameters *other than the quadrupolar deformabilities* live.
             By default (if set to ``None``) they are determined from ``lambda2Tidal1`` /
             ``lambda2Tidal2`` via quasi-universal relations, but each may be
-            overridden by adding it to ``settings``. All are in units of individual masses
+            overridden by adding it to ``settings``. All are dimensionless and in units
+            of the mass of the respective body, and all are ignored for a body with
+            vanishing ``lambda2Tidal`` (black hole). See
+            :py:class:`~pyseobnr.models.SEOBNRv5THM.SEOBNRv5THM_opt` for details.
 
-            * ``omega02Tidal{1,2}`` -- quadrupolar f-mode resonance frequency
-              (units of m_i); ``0.`` for adiabatic tides.
+            * ``omega02Tidal{1,2}`` -- angular frequency of the quadrupolar f-mode of
+              the non-rotating star; ``0.`` for adiabatic tides.
             * ``spinshiftomega02Tidal{1,2}`` -- spin-induced shift of the
-              quadrupolar f-mode resonance; ``0.`` to ignore this effect.
+              quadrupolar f-mode frequency (the resonance is at
+              ``omega02Tidal + spinshiftomega02Tidal``); ``0.`` to ignore this effect.
             * ``lambda3Tidal{1,2}`` -- octupolar adiabatic tidal deformability;
               ``0.`` to switch off octupolar adiabatic tides.
             * ``omega03Tidal{1,2}`` -- octupolar f-mode resonance frequency;
@@ -266,6 +269,8 @@ def generate_modes_opt(
               the black-hole value.
             * ``CES4{1,2}`` -- spin-induced hexadecapole coefficient; ``1.``
               for the black-hole value.
+
+            ``SEOBNRv5THM`` returns only the (2,2) mode unless ``return_modes`` is set.
         debug (bool, optional): Run in debug mode. Defaults to False
 
     Raises:
@@ -477,7 +482,7 @@ class GenerateWaveform:
         list ModeArray:
         list mode_array:
             Mode content (only positive must be specified, e.g ``[(2,2),(2,1)]``).
-            Defaults to ``None`` (all modes, see notes below).
+            Defaults to ``None`` (default modes of the approximant, see notes below).
 
         dict domega_dict:
             The non-GR fractional deviation to the frequencies for each mode.
@@ -517,7 +522,7 @@ class GenerateWaveform:
             Defaults to ``True``.
         str postadiabatic_type:
             Either ``analytic`` (default) or ``numeric``. Used only when ``postadiabatic``
-            is ``True``.
+            is ``True``. ``SEOBNRv5THM`` supports only ``analytic``.
         float tol_PA:
             Tolerance for the root finding routine in case ``postadiabatic_type="numeric"``
             is used. Defaults to 1e-11.
@@ -536,10 +541,11 @@ class GenerateWaveform:
             anti-symmetric modes corrections. Overrides ``antisymmetric_modes``.
 
         str approximant:
-            * ``SEOBNRv5HM`` (default)
-            * ``SEOBNRv5PHM``
-            * ``SEOBNRv5EHM``
-            * ``SEOBNRv5THM``
+            * ``SEOBNRv5HM`` (default): aligned-spin binary black holes [SEOBNRv5HM]_
+            * ``SEOBNRv5PHM``: precessing binary black holes
+            * ``SEOBNRv5EHM``: eccentric, aligned-spin binary black holes [Gamboa2024b]_
+            * ``SEOBNRv5THM``: aligned-spin binary neutron stars, with the tidal
+              parameters below [Haberland2025]_
 
         float rtol_ode:
             Relative tolerance of the ODE integrators. Defaults to 1e-11.
@@ -561,15 +567,21 @@ class GenerateWaveform:
             is at its peak.
 
         lambda2Tidal1=0. :
-            Quadrupolar adiabatic tidal deformability of primary in units of m1 = (2/3 k2/C^5)
+            Dimensionless quadrupolar adiabatic tidal deformability of the primary,
+            :math:`\\Lambda_2 = \\frac{2}{3} k_2 C^{-5}` (0 for a black hole, in which
+            case all other tidal parameters of the primary are ignored)
         lambda2Tidal2=0. :
-            Quadrupolar adiabatic tidal deformability of secondary in units of m2 = (2/3 k2/C^5)
+            Dimensionless quadrupolar adiabatic tidal deformability of the secondary
+            (0 for a black hole, in which case all other tidal parameters of the
+            secondary are ignored)
         omega02Tidal1=None :
-            Quadrupolar f-mode resonance of primary in units of m1, None for
-            determination via quasi-universal relation, 0. for adiabatic tides
+            Angular frequency of the quadrupolar f-mode of the non-rotating primary in
+            units of 1/m1, None for determination via quasi-universal relation, 0. for
+            adiabatic tides. The resonance is at ``omega02Tidal1 + spinshiftomega02Tidal1``.
         omega02Tidal2=None :
-            Quadrupolar f-mode resonance of secondary in units of m2, None for
-            determination via quasi-universal relation, 0. for adiabatic tides
+            Angular frequency of the quadrupolar f-mode of the non-rotating secondary in
+            units of 1/m2, None for determination via quasi-universal relation, 0. for
+            adiabatic tides
         spinshiftomega02Tidal1=None :
             Spin-induced shift of the quadrupolar f-mode resonance of primary in units of m1,
             None for determination via quasi-universal relation, 0. for ignorance of this effect
@@ -585,11 +597,13 @@ class GenerateWaveform:
             determination from lambda2Tidal2 via quasi-universal relation, 0. to switch off
             octupolar adiabatic tides
         omega03Tidal1=None :
-            Octupolar f-mode resonance of primary in units of m1, None for
-            determination via quasi-universal relation, 0. for adiabatic tides
+            Angular frequency of the octupolar f-mode of the non-rotating primary in
+            units of 1/m1, None for determination via quasi-universal relation, 0. for
+            adiabatic tides
         omega03Tidal2=None :
-            Octupolar f-mode resonance of secondary in units of m2, None for
-            determination via quasi-universal relation, 0. for adiabatic tides
+            Angular frequency of the octupolar f-mode of the non-rotating secondary in
+            units of 1/m2, None for determination via quasi-universal relation, 0. for
+            adiabatic tides
         spinshiftomega03Tidal1=None :
             Spin-induced shift of the octupolar f-mode resonance of primary in units of m1,
             None for determination via quasi-universal relation, 0. for ignorance of this effect
@@ -619,7 +633,13 @@ class GenerateWaveform:
         ----
         The default modes are ``(2, 2)``, ``(2, 1)``, ``(3, 3)``, ``(3, 2)``,
         ``(4, 4)`` and ``(4, 3)``. In particular ``(5, 5)`` is not included
-        and should be explicitly set through ``ModeArray``.
+        and should be explicitly set through ``ModeArray``. For ``SEOBNRv5THM`` the
+        default are the TODO modes; the model can return all the modes above
+        and ``(5, 5)``, and the ``(2, 2)`` mode must be part of the mode array.
+
+        The tidal parameters are used only by ``SEOBNRv5THM``; they are dimensionless and
+        normalized by the mass of the respective body. ``lambda1`` and ``lambda2`` (the
+        LAL names) are not recognized: use ``lambda2Tidal1`` and ``lambda2Tidal2``.
 
         All GR deviations default to 0.
         For the dictionaries ``domega_dict``, ``dA_dict``, ``dw_dict``, ``dtau_dict``,
@@ -2083,6 +2103,9 @@ class GenerateWaveform:
         approximation (SPA) and an interpolated FFT of the end of the
         waveform, where the SPA is no longer fully accurate.
 
+        This is the frequency-domain version of ``SEOBNRv5THM`` [Haberland2026]_, and is
+        available only for this approximant.
+
         Unlike :meth:`generate_fd_polarizations`, this does **not** FFT the
         time-domain waveform on an equidistant frequency-array.
         The model evaluates each mode ``h_lm(f)`` semi-analytically on a frequency grid,
@@ -2112,11 +2135,10 @@ class GenerateWaveform:
         Returns
         -------
         (h_plus, h_cross, frequencies)
-            A 3-tuple. NOTE: the element type currently depends on the path --
-            for an auto-generated equidistant grid ``h_plus``/``h_cross`` are LAL
+            A 3-tuple. The type of ``h_plus`` and ``h_cross`` depends on the
+            frequency grid: for an auto-generated equidistant grid they are LAL
             ``COMPLEX16FrequencySeries``; for a user-supplied ``frequency_array``
-            they are plain ``numpy`` arrays. (This inconsistency is a known wart
-            kept for now -- see review.)
+            they are ``numpy`` arrays on the frequencies returned as third element.
 
         .. warning::
 

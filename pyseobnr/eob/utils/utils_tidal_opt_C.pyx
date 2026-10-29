@@ -3,8 +3,15 @@
 # cython: profile=False, linetrace=False, cpow=True
 
 """
-Additional utility functions to compute the dynamical tides due to f-mode resonance,
-which directly influence the dynamics, as well as the PN contributions
+Tidal contributions to the A potential of the SEOBNRv5THM Hamiltonian
+(:py:class:`~pyseobnr.eob.hamiltonian.Ham_align_v5T.Ham_align_DT_C`), see Sec. II A of
+[Haberland2025]_.
+
+The adiabatic quadrupolar and octupolar tidal terms are multiplied by effective Love
+numbers k_eff (:py:func:`k_eff_amplification`), which describe the enhancement of the
+tidal response near the resonances of the l=2 and l=3 f-modes of the stars (dynamical
+tides), including the spin-induced shifts of the f-mode frequencies. All quantities are
+in units of the total mass M.
 """
 
 from libc.math cimport cos, sin, sqrt, M_PI
@@ -59,18 +66,20 @@ cpdef double tidal_contribution(EOBParams EOBpars,
                                 double r,
                                 int num):
     """
-    Function to compute the quadrupolar tidal contribution to the radial potential of the Hamiltonian
-    in an effective description due to the presence of f-mode resonance.
-    Implements the upper line of eq. (2) of http://arxiv.org/abs/1812.08643
+    Tidal contribution of one body to the A potential of the Hamiltonian: the sum of the
+    quadrupolar (:py:func:`quadru_tidal_contribution`) and octupolar
+    (:py:func:`octu_tidal_contribution`) parts, with the dynamical tides of the f-mode
+    resonances included through the effective Love numbers (:py:func:`k_eff_amplification`).
+    See Eq. (2) of http://arxiv.org/abs/1812.08643 and Sec. II A of [Haberland2025]_.
+
     Args:
-        EOBpars (class): A PhysicalParams class as implemented in containers.pyx
-        r (double) : the M-rescaled (dimensionless) EOB seperation, i.e. the seperation in dimensions of total
-            mass r/M
-        num (int in (1, 2)) : specification wether we are interested in the primary's or secondary's
-            contribution
+        EOBpars (EOBParams): The EOB parameters, with the tidal parameters normalized by
+            the total mass (see :py:class:`~pyseobnr.models.SEOBNRv5THM.SEOBNRv5THM_opt`)
+        r (double): The EOB separation in units of the total mass, r/M
+        num (int): 1 for the contribution of the primary, 2 for that of the secondary
 
     Returns:
-        k_eff:  enhancement of kltidal
+        double: The tidal contribution A_T to the A potential
     """
     # print(r)
     return quadru_tidal_contribution(EOBpars, r, num) + octu_tidal_contribution(EOBpars, r, num)
@@ -79,19 +88,17 @@ cpdef (double, double) tidal_and_d_tidal_contribution(EOBParams EOBpars,
                                                       double r,
                                                       int num):
     """
-    Function to compute the r-derivative of the quadrupolar tidal contribution to the radial potential
-    of the Hamiltonian in an effective description due to the presence of f-mode resonance AND the quadrupolar
-    tidal contribution itself for efficiency
-    Implements the upper line of eq. (2) of http://arxiv.org/abs/1812.08643
+    Tidal contribution of one body to the A potential and its r-derivative, see
+    :py:func:`tidal_contribution`.
+
     Args:
-        EOBpars (class): A PhysicalParams class as implemented in containers.pyx
-        r (double) : the M-rescaled (dimensionless) EOB seperation, i.e. the seperation in dimensions of total
-            mass r/M
-        num (int in (1, 2)) : specification wether we are interested in the primary's or secondary's
-            contribution
+        EOBpars (EOBParams): The EOB parameters, with the tidal parameters normalized by
+            the total mass (see :py:class:`~pyseobnr.models.SEOBNRv5THM.SEOBNRv5THM_opt`)
+        r (double): The EOB separation in units of the total mass, r/M
+        num (int): 1 for the contribution of the primary, 2 for that of the secondary
 
     Returns:
-        [keff, d_k_eff]:  pure enhancement of and r-derivative of kltidal
+        (double, double): A_T, dA_T/dr
     """
     cdef (double, double) quadrus, octus
 
@@ -103,20 +110,17 @@ cpdef (double, double, double) tidal_and_d_tidal_and_d2_tidal_contribution(EOBPa
                                                                            double r,
                                                                            int num):
     """
-    Function to compute the rr-derivative of the quadrupolar tidal contribution to the radial potential
-    of the Hamiltonian in an effective description due to the presence of f-mode resonance AND the
-        r-derivative AND
-    the quadrupolar tidal contribution itself for efficiency
-    Implements the upper line of eq. (2) of http://arxiv.org/abs/1812.08643
+    Tidal contribution of one body to the A potential and its first two r-derivatives, see
+    :py:func:`tidal_contribution`.
+
     Args:
-        EOBpars (class): A PhysicalParams class as implemented in containers.pyx
-        r (double) : the M-rescaled (dimensionless) EOB seperation, i.e. the seperation in dimensions of total
-            mass r/M
-        num (int in (1, 2)) : specification wether we are interested in the primary's or secondary's
-            contribution
+        EOBpars (EOBParams): The EOB parameters, with the tidal parameters normalized by
+            the total mass (see :py:class:`~pyseobnr.models.SEOBNRv5THM.SEOBNRv5THM_opt`)
+        r (double): The EOB separation in units of the total mass, r/M
+        num (int): 1 for the contribution of the primary, 2 for that of the secondary
 
     Returns:
-        [dd_k_eff, d_k_eff, k_eff]:  rr-derivative of, r-derivative of, and pure enhancement of kltidal
+        (double, double, double): A_T, dA_T/dr, d^2A_T/dr^2
     """
     cdef (double, double, double) quadrus, octus
 
@@ -129,17 +133,19 @@ cpdef double quadru_tidal_contribution(EOBParams EOBpars,
                                        int num):
     """
     Function to compute the quadrupolar tidal contribution to the radial potential of the Hamiltonian
-    in an effective description due to the presence of f-mode resonance.
+    in an effective description due to the presence of f-mode resonance: the adiabatic quadrupolar
+    tidal term at next-to-next-to-leading PN order, multiplied by the effective Love number of the
+    l=2 f-mode (:py:func:`k_eff_amplification`).
     Implements the upper line of eq. (2) of http://arxiv.org/abs/1812.08643
+
     Args:
-        EOBpars (class): A PhysicalParams class as implemented in containers.pyx
-        r (double) : the M-rescaled (dimensionless) EOB seperation, i.e. the seperation in dimensions of total
-            mass r/M
-        num (int in (1, 2)) : specification wether we are interested in the primary's or secondary's
-            contribution
+        EOBpars (EOBParams): The EOB parameters, with the tidal parameters normalized by
+            the total mass (see :py:class:`~pyseobnr.models.SEOBNRv5THM.SEOBNRv5THM_opt`)
+        r (double): The EOB separation in units of the total mass, r/M
+        num (int): 1 for the contribution of the primary, 2 for that of the secondary
 
     Returns:
-        k_eff:  enhancement of kltidal
+        double: The quadrupolar contribution to the A potential (0 if lambda2Tidal is 0)
     """
     cdef double X_this, X_other, lambda2Tidal, omega02, sqrteps2, spinshift
 
@@ -173,19 +179,17 @@ cpdef (double, double) quadru_and_d_quadru_tidal_contribution(EOBParams EOBpars,
                                                               double r,
                                                               int num):
     """
-    Function to compute the r-derivative of the quadrupolar tidal contribution to the radial potential
-    of the Hamiltonian in an effective description due to the presence of f-mode resonance AND the quadrupolar
-    tidal contribution itself for efficiency
-    Implements the upper line of eq. (2) of http://arxiv.org/abs/1812.08643
+    Quadrupolar tidal contribution to the A potential and its r-derivative, see
+    :py:func:`quadru_tidal_contribution`.
+
     Args:
-        EOBpars (class): A PhysicalParams class as implemented in containers.pyx
-        r (double) : the M-rescaled (dimensionless) EOB seperation, i.e. the seperation in dimensions of total
-            mass r/M
-        num (int in (1, 2)) : specification wether we are interested in the primary's or secondary's
-            contribution
+        EOBpars (EOBParams): The EOB parameters, with the tidal parameters normalized by
+            the total mass (see :py:class:`~pyseobnr.models.SEOBNRv5THM.SEOBNRv5THM_opt`)
+        r (double): The EOB separation in units of the total mass, r/M
+        num (int): 1 for the contribution of the primary, 2 for that of the secondary
 
     Returns:
-        [d_keff, k_eff]:  r-derivative of, and pure enhancement of kltidal
+        (double, double): The contribution and its r-derivative
     """
     cdef double X_this, X_other, lambda2Tidal, omega02, sqrteps2, spinshift
 
@@ -223,20 +227,17 @@ cpdef (double, double, double) quadru_and_d_quadru_and_d2_quadru_tidal_contribut
                                                                                     double r,
                                                                                     int num):
     """
-    Function to compute the rr-derivative of the quadrupolar tidal contribution to the radial potential
-    of the Hamiltonian in an effective description due to the presence of f-mode resonance AND the
-        r-derivative AND
-    the quadrupolar tidal contribution itself for efficiency
-    Implements the upper line of eq. (2) of http://arxiv.org/abs/1812.08643
+    Quadrupolar tidal contribution to the A potential and its first two r-derivatives, see
+    :py:func:`quadru_tidal_contribution`.
+
     Args:
-        EOBpars (class): A PhysicalParams class as implemented in containers.pyx
-        r (double) : the M-rescaled (dimensionless) EOB seperation, i.e. the seperation in dimensions of total
-            mass r/M
-        num (int in (1, 2)) : specification wether we are interested in the primary's or secondary's
-            contribution
+        EOBpars (EOBParams): The EOB parameters, with the tidal parameters normalized by
+            the total mass (see :py:class:`~pyseobnr.models.SEOBNRv5THM.SEOBNRv5THM_opt`)
+        r (double): The EOB separation in units of the total mass, r/M
+        num (int): 1 for the contribution of the primary, 2 for that of the secondary
 
     Returns:
-        [dd_k_eff, d_k_eff, k_eff]:  rr-derivative of, r-derivative of, and pure enhancement of kltidal
+        (double, double, double): The contribution, its first and its second r-derivative
     """
     cdef double X_this, X_other, lambda2Tidal, omega02, sqrteps2, spinshift
 
@@ -291,17 +292,19 @@ cpdef double octu_tidal_contribution(EOBParams EOBpars,
                                      int num):
     """
     Function to compute the octupolar tidal contribution to the radial potential of the Hamiltonian
-    in an effective description due to the presence of f-mode resonance.
+    in an effective description due to the presence of f-mode resonance: the adiabatic octupolar
+    tidal term at next-to-next-to-leading PN order, multiplied by the effective Love number of the
+    l=3 f-mode (:py:func:`k_eff_amplification`).
     Implements the lower line of eq. (2) of http://arxiv.org/abs/1812.08643
+
     Args:
-        EOBpars (class): A PhysicalParams class as implemented in containers.pyx
-        r (double) : the M-rescaled (dimensionless) EOB seperation, i.e. the seperation in dimensions of total
-            mass r/M
-        num (int in (1, 2)) : specification wether we are interested in the primary's or secondary's
-            contribution
+        EOBpars (EOBParams): The EOB parameters, with the tidal parameters normalized by
+            the total mass (see :py:class:`~pyseobnr.models.SEOBNRv5THM.SEOBNRv5THM_opt`)
+        r (double): The EOB separation in units of the total mass, r/M
+        num (int): 1 for the contribution of the primary, 2 for that of the secondary
 
     Returns:
-        k_eff:  enhancement of kltidal
+        double: The octupolar contribution to the A potential (0 if lambda3Tidal is 0)
     """
     cdef double X_this, X_other, lambda3Tidal, omega03, sqrteps3, spinshift
 
@@ -335,19 +338,17 @@ cpdef (double, double) octu_and_d_octu_tidal_contribution(EOBParams EOBpars,
                                                           double r,
                                                           int num):
     """
-    Function to compute the r-derivative of the quadrupolar tidal contribution to the radial potential
-    of the Hamiltonian in an effective description due to the presence of f-mode resonance AND the quadrupolar
-    tidal contribution itself for efficiency
-    Implements the upper line of eq. (2) of http://arxiv.org/abs/1812.08643
+    Octupolar tidal contribution to the A potential and its r-derivative, see
+    :py:func:`octu_tidal_contribution`.
+
     Args:
-        EOBpars (class): A PhysicalParams class as implemented in containers.pyx
-        r (double) : the M-rescaled (dimensionless) EOB seperation, i.e. the seperation in dimensions of total
-            mass r/M
-        num (int in (1, 2)) : specification wether we are interested in the primary's or secondary's
-            contribution
+        EOBpars (EOBParams): The EOB parameters, with the tidal parameters normalized by
+            the total mass (see :py:class:`~pyseobnr.models.SEOBNRv5THM.SEOBNRv5THM_opt`)
+        r (double): The EOB separation in units of the total mass, r/M
+        num (int): 1 for the contribution of the primary, 2 for that of the secondary
 
     Returns:
-        [d_keff, k_eff]:  r-derivative of, and pure enhancement of kltidal
+        (double, double): The contribution and its r-derivative
     """
     cdef double X_this, X_other, lambda3Tidal, omega03, sqrteps3
 
@@ -387,20 +388,17 @@ cpdef (double, double, double) octu_and_d_octu_and_d2_octu_tidal_contribution(EO
                                                                               double r,
                                                                               int num):
     """
-    Function to compute the rr-derivative of the quadrupolar tidal contribution to the radial potential
-    of the Hamiltonian in an effective description due to the presence of f-mode resonance AND the
-        r-derivative AND
-    the quadrupolar tidal contribution itself for efficiency
-    Implements the upper line of eq. (2) of http://arxiv.org/abs/1812.08643
+    Octupolar tidal contribution to the A potential and its first two r-derivatives, see
+    :py:func:`octu_tidal_contribution`.
+
     Args:
-        EOBpars (class): A PhysicalParams class as implemented in containers.pyx
-        r (double) : the M-rescaled (dimensionless) EOB seperation, i.e. the seperation in dimensions of total
-            mass r/M
-        num (int in (1, 2)) : specification wether we are interested in the primary's or secondary's
-            contribution
+        EOBpars (EOBParams): The EOB parameters, with the tidal parameters normalized by
+            the total mass (see :py:class:`~pyseobnr.models.SEOBNRv5THM.SEOBNRv5THM_opt`)
+        r (double): The EOB separation in units of the total mass, r/M
+        num (int): 1 for the contribution of the primary, 2 for that of the secondary
 
     Returns:
-        [dd_k_eff, d_k_eff, k_eff]:  rr-derivative of, r-derivative of, and pure enhancement of kltidal
+        (double, double, double): The contribution, its first and its second r-derivative
     """
     cdef double X_this, X_other, lambda3Tidal, omega03, sqrteps3, spinshift
 
@@ -458,21 +456,30 @@ cpdef (double, double, double) octu_and_d_octu_and_d2_octu_tidal_contribution(EO
 
 cpdef double k_eff_amplification(double r, double omega_l, double spinshift, double sqrt_eps_l, int l):
     """
-    Function to compute the enhancement of kltidal due to the presence of f-mode resonance
-    Implements (11) of https://arxiv.org/pdf/1702.02053.pdf (note typo: mOmega^2->(mOmega)^2)
-    f(x) with x=omega0l/(m*Omega) (with m=l here) is the sum of first two terms of the bracket there
-    Near resonance (x-1<1e-2) f(x) and f'(x) are replaced by a perturbative expansion
-    Expected numerical precision: |Deltaf/f| normal: 1e-10 | perturbative: 1e-10
-    Expected numerical precision: |Deltaf'/f'| normal: 1e-8 | perturbative: 1e-10
+    Function to compute the enhancement of kltidal due to the presence of f-mode resonance,
+    i.e. the effective Love number k_eff, in units of the adiabatic Love number.
+    Implements (11) of https://arxiv.org/pdf/1702.02053.pdf (note typo: mOmega^2->(mOmega)^2),
+    including the spin-induced shift of the f-mode frequency (http://arxiv.org/abs/2103.06100):
+    k_eff = a + b [f(x) + (1 - spinshift/omega_l) sqrt(pi/3) / sqrt_eps_l x^2 Q(that)]
+    with (a, b) = (1/4, 3/4) for l=2 and (3/8, 5/8) for l=3,
+    x = (omega_l + spinshift) / (l Omega) (:py:func:`x_func_spin`), the Keplerian orbital
+    frequency Omega = r^(-3/2), f(x) (:py:func:`f_spin`), that (:py:func:`that_func`) and
+    Q(that) (:py:func:`Q_mix_v2`). Away from the resonance (x >> 1) k_eff tends to 1.
+    Near resonance (abs(x-1) < 1e-2) f(x) and f'(x) are replaced by a perturbative expansion.
+    Expected numerical precision: relative error of f 1e-10 (normal and perturbative),
+    of f' 1e-8 (normal) and 1e-10 (perturbative).
+
     Args:
-        r (double) : the M-rescaled (dimensionless) inverse of the EOB seperation: u = M/r
-        omega_l (double) : The M-rescaled (dimensionless) f-mode resonance frequency: omega_l_phys*M
-        sqrt_eps_l : The square-root of the l-mode perturbation parameter in the two-timescale expansion, see
-        eq. (6.43) of http://arxiv.org/abs/1608.01907
-        l: The mode of the tidal contribution under investigation
+        r (double): The EOB separation in units of the total mass, r/M
+        omega_l (double): The angular frequency of the l-pole f-mode of the non-rotating star,
+            in units of the total mass, omega_l_phys*M (0 for adiabatic tides)
+        spinshift (double): The spin-induced shift of omega_l, in units of the total mass
+        sqrt_eps_l (double): The square-root of the l-mode perturbation parameter in the
+            two-timescale expansion, see eq. (6.43) of http://arxiv.org/abs/1608.01907
+        l (int): The multipole of the tidal contribution, 2 or 3
 
     Returns:
-        k_eff:  enhancement of kltidal
+        double: k_eff (1 if omega_l is 0)
     """
     cdef double a, b, x, x2, x53, that, shiftrel, k_eff
 
@@ -500,22 +507,20 @@ cpdef double k_eff_amplification(double r, double omega_l, double spinshift, dou
 # This function does exactly the same as the LAL counterpart
 cpdef double dk_eff_amplification(double r, double omega_l, double spinshift, double sqrt_eps_l, int l):
     """
-    Function to compute the enhancement of kltidal and its u-derivative due to the presence of f-mode
-        resonance
-    Implements (11) of https://arxiv.org/pdf/1702.02053.pdf (note typo: mOmega^2->(mOmega)^2)
-    f(x) with x=omega0l/(m*Omega) (with m=l here) is the sum of first two terms of the bracket there
-    Near resonance (x-1<1e-2) f(x) and f'(x) are replaced by a perturbative expansion
-    Expected numerical precision: |Deltaf/f| normal: 1e-10 | perturbative: 1e-10
-    Expected numerical precision: |Deltaf'/f'| normal: 1e-8 | perturbative: 1e-10
+    Function to compute the r-derivative of the effective Love number k_eff, see
+    :py:func:`k_eff_amplification`.
+
     Args:
-        r (double) : the M-rescaled (dimensionless) inverse of the EOB seperation: u = M/r
-        omega_l (double) : The M-rescaled (dimensionless) f-mode resonance frequency: omega_l_phys*M
-        sqrt_eps_l : The square-root of the l-mode perturbation parameter in the two-timescale expansion, see
-        eq. (6.43) of http://arxiv.org/abs/1608.01907
-        l: The mode of the tidal contribution under investigation
+        r (double): The EOB separation in units of the total mass, r/M
+        omega_l (double): The angular frequency of the l-pole f-mode of the non-rotating star,
+            in units of the total mass, omega_l_phys*M (0 for adiabatic tides)
+        spinshift (double): The spin-induced shift of omega_l, in units of the total mass
+        sqrt_eps_l (double): The square-root of the l-mode perturbation parameter in the
+            two-timescale expansion, see eq. (6.43) of http://arxiv.org/abs/1608.01907
+        l (int): The multipole of the tidal contribution, 2 or 3
 
     Returns:
-        k_eff:  enhancement of kltidal
+        double: dk_eff/dr (0 if omega_l is 0)
     """
 
     if omega_l == 0.:
@@ -560,21 +565,20 @@ cpdef (double, double) k_eff_amplification_and_dk_eff_amplification(
     int l
 ):
     """
-    Function to compute the enhancement of kltidal and its u-derivative due to the presence of f-mode
-        resonance
-    Implements (11) of https://arxiv.org/pdf/1702.02053.pdf (note typo: mOmega^2->(mOmega)^2)
-    f(x) with x=omega0l/(m*Omega) (with m=l here) is the sum of first two terms of the bracket there
-    Near resonance (x-1<1e-2) f(x) and f'(x) are replaced by a perturbative expansion
-    Expected numerical precision: |Deltaf/f| normal: 1e-10 | perturbative: 1e-10
-    Expected numerical precision: |Deltaf'/f'| normal: 1e-8 | perturbative: 1e-10
+    Function to compute the effective Love number k_eff and its r-derivative, see
+    :py:func:`k_eff_amplification`.
+
     Args:
-        r: the M-rescaled (dimensionless) inverse of the EOB seperation: u = M/r
-        omega_l: The M-rescaled (dimensionless) f-mode resonance frequency: omega_l_phys*M
-        eta: The symmetric mass ratio
-        l: The mode of the tidal contribution under investigation
+        r (double): The EOB separation in units of the total mass, r/M
+        omega_l (double): The angular frequency of the l-pole f-mode of the non-rotating star,
+            in units of the total mass, omega_l_phys*M (0 for adiabatic tides)
+        spinshift (double): The spin-induced shift of omega_l, in units of the total mass
+        sqrt_eps_l (double): The square-root of the l-mode perturbation parameter in the
+            two-timescale expansion, see eq. (6.43) of http://arxiv.org/abs/1608.01907
+        l (int): The multipole of the tidal contribution, 2 or 3
 
     Returns:
-        d k_eff/d u:  u-derivative of k_eff
+        (double, double): k_eff, dk_eff/dr
     """
     cdef double a, b, x, x2, x53, that
     cdef double x_r, that_x, resonant_term_x, shiftrel
@@ -622,21 +626,21 @@ cpdef (double, double, double) k_eff_amplification_and_dk_eff_amplification_and_
     int l
 ):
     """
-    Function to compute the enhancement of kltidal and its u-derivative due to the presence of f-mode
-        resonance
-    Implements (11) of https://arxiv.org/pdf/1702.02053.pdf (note typo: mOmega^2->(mOmega)^2)
-    f(x) with x=omega0l/(m*Omega) (with m=l here) is the sum of first two terms of the bracket there
-    Near resonance (x-1<1e-2) f(x) and f'(x) are replaced by a perturbative expansion
-    Expected numerical precision: |Deltaf/f| normal: 1e-10 | perturbative: 1e-10
-    Expected numerical precision: |Deltaf'/f'| normal: 1e-8 | perturbative: 1e-10
+    Function to compute the effective Love number k_eff and its first two r-derivatives, see
+    :py:func:`k_eff_amplification`. The second derivative is computed by a finite difference
+    of :py:func:`dk_eff_amplification` with a relative step of 1e-6 in r.
+
     Args:
-        r: the M-rescaled (dimensionless) inverse of the EOB seperation: u = M/r
-        omega_l: The M-rescaled (dimensionless) f-mode resonance frequency: omega_l_phys*M
-        eta: The symmetric mass ratio
-        l: The mode of the tidal contribution under investigation
+        r (double): The EOB separation in units of the total mass, r/M
+        omega_l (double): The angular frequency of the l-pole f-mode of the non-rotating star,
+            in units of the total mass, omega_l_phys*M (0 for adiabatic tides)
+        spinshift (double): The spin-induced shift of omega_l, in units of the total mass
+        sqrt_eps_l (double): The square-root of the l-mode perturbation parameter in the
+            two-timescale expansion, see eq. (6.43) of http://arxiv.org/abs/1608.01907
+        l (int): The multipole of the tidal contribution, 2 or 3
 
     Returns:
-        d k_eff/d u:  u-derivative of k_eff
+        (double, double, double): k_eff, dk_eff/dr, d^2k_eff/dr^2
     """
     cdef double a, b, x, x2, x53, that
     cdef double x_r, that_x, resonant_term_x, shiftrel
@@ -682,9 +686,34 @@ cpdef (double, double, double) k_eff_amplification_and_dk_eff_amplification_and_
     return (k_eff, k_eff_r, k_eff_rr)
 
 cpdef double that_func(double sqrt_eps, double x53):
+    """
+    Rescaled time to the resonance of the two-timescale expansion,
+    that = 8 (1 - x^(5/3)) / (5 sqrt_eps), which vanishes at the resonance x = 1 and is
+    negative before it.
+
+    Args:
+        sqrt_eps (double): The square-root of the perturbation parameter of the l-mode
+        x53 (double): x^(5/3), see :py:func:`x_func_spin`
+
+    Returns:
+        double: that
+    """
     return 8./(5*sqrt_eps)*(1.-x53)
 
 cpdef double Q(double that):
+    """
+    Q(that) = cos(3 that^2/8) (1 + 2 S) - sin(3 that^2/8) (1 + 2 C), with the Fresnel integrals
+    S and C evaluated at that / (2 sqrt(pi/3)), describes the resonant part of k_eff.
+    For that <= -26 its asymptotic expansion -4/sqrt(3 pi)/that is used, with a linear
+    transition in [-26, -25].
+    Not used by the model, superseded by :py:func:`Q_mix_v2`.
+
+    Args:
+        that (double): The rescaled time to the resonance, see :py:func:`that_func`
+
+    Returns:
+        double: Q(that)
+    """
     cdef double S, C, approximation, exact
     if that <= -26:
         return -four_sqrt_three_pi/that
@@ -698,6 +727,17 @@ cpdef double Q(double that):
         return cos(3./8*that**2)*(1+2*S) - sin(3./8*that**2)*(1+2*C)
 
 cpdef double Q_mix(double that):
+    """
+    Q(that) as in :py:func:`Q`, with a cosine transition to the asymptotic expansion in
+    [-45, -44].
+    Not used by the model, superseded by :py:func:`Q_mix_v2`.
+
+    Args:
+        that (double): The rescaled time to the resonance, see :py:func:`that_func`
+
+    Returns:
+        double: Q(that)
+    """
     # We choose a cosine transition for smoothness of the function, and the
     # transition interval [-45, -44] is chosen such that:
     # Max. relative error of Q: <1.422923101003295e-06
@@ -717,6 +757,20 @@ cpdef double Q_mix(double that):
         return cos(3./8*that**2)*(1+2*S) - sin(3./8*that**2)*(1+2*C)
 
 cpdef double Q_mix_v2(double that):
+    """
+    Q(that) = cos(3 that^2/8) (1 + 2 S) - sin(3 that^2/8) (1 + 2 C), with the Fresnel integrals
+    S and C evaluated at that / (2 sqrt(pi/3)), describes the resonant part of k_eff.
+    For abs(that) >= 10 the asymptotic expansions before (up to that^-9) and after the resonance
+    (including the oscillating term 2 sqrt(2) cos(3 that^2/8 + pi/4)) are used, with cosine
+    transitions in [-10, -9] and [9, 10].
+    This is the version used in :py:func:`k_eff_amplification`.
+
+    Args:
+        that (double): The rescaled time to the resonance, see :py:func:`that_func`
+
+    Returns:
+        double: Q(that)
+    """
     # We choose a cosine transition for smoothness of the function, and the
     # transition interval [-45, -44] is chosen such that:
     # Max. relative error of Q: <1.422923101003295e-06
@@ -761,6 +815,16 @@ cpdef double Q_mix_v2(double that):
                 + 2*sqrt(2)*cos(3*that**2/8 + pi/4))
 
 cpdef double dQ_dthat(double that):
+    """
+    Derivative dQ/dthat of :py:func:`Q_mix`.
+    Not used by the model, superseded by :py:func:`dQ_dthat_and_Q_v2`.
+
+    Args:
+        that (double): The rescaled time to the resonance, see :py:func:`that_func`
+
+    Returns:
+        double: dQ/dthat
+    """
     # REDUNDANT
     # This is a legacy function which is not being used
     # in the computation
@@ -801,6 +865,16 @@ cpdef double dQ_dthat(double that):
         return fresnel_term_that
 
 cpdef (double, double) dQ_dthat_and_Q(that):
+    """
+    Q(that) and its derivative, with the transition of :py:func:`Q_mix`.
+    Not used by the model, superseded by :py:func:`dQ_dthat_and_Q_v2`.
+
+    Args:
+        that (double): The rescaled time to the resonance, see :py:func:`that_func`
+
+    Returns:
+        (double, double): Q, dQ/dthat
+    """
     if that <= -45:
         return (-four_sqrt_three_pi/that, four_sqrt_three_pi/that**2)
 
@@ -845,6 +919,16 @@ cpdef (double, double) dQ_dthat_and_Q(that):
 
 cpdef (double, double) dQ_dthat_and_Q_v2(that):
 
+    """
+    Q(that) and its derivative, with the asymptotic expansions and transitions of
+    :py:func:`Q_mix_v2`. This is the version used for the r-derivatives of k_eff.
+
+    Args:
+        that (double): The rescaled time to the resonance, see :py:func:`that_func`
+
+    Returns:
+        (double, double): Q, dQ/dthat
+    """
     cdef double Q, dQ
     cdef double inv_t, inv_t2, inv_t4, inv_t5, inv_t6, inv_t9, inv_t10
 
@@ -929,24 +1013,90 @@ cpdef (double, double) dQ_dthat_and_Q_v2(that):
         return (Q, dQ)
 
 cpdef double x_func(double r, double omega_l, int l):
+    """
+    Ratio of the f-mode frequency to l times the Keplerian orbital frequency r^(-3/2),
+    x = omega_l r^(3/2) / l, without the spin-induced shift.
+    Not used by the model, see :py:func:`x_func_spin`.
+
+    Args:
+        r (double): The EOB separation in units of the total mass, r/M
+        omega_l (double): The f-mode angular frequency, in units of the total mass
+        l (int): The multipole, 2 or 3
+
+    Returns:
+        double: x
+    """
     return omega_l/l*r**(3./2)
 
 cpdef double x_func_spin(double r, double omega_l, double spinshift, int l):
+    """
+    Ratio of the spin-shifted f-mode frequency to l times the Keplerian orbital frequency
+    r^(-3/2), x = (omega_l + spinshift) r^(3/2) / l. The resonance is at x = 1, and x > 1
+    before it.
+
+    Args:
+        r (double): The EOB separation in units of the total mass, r/M
+        omega_l (double): The f-mode angular frequency, in units of the total mass
+        spinshift (double): The spin-induced shift of omega_l, in units of the total mass
+        l (int): The multipole, 2 or 3
+
+    Returns:
+        double: x
+    """
     return (omega_l + spinshift)/l*r**(3./2)
 
 cpdef double f(double x, double x2, double x53):
+    """
+    Non-resonant part of the effective Love number without spin shift,
+    f(x) = x^2 (1 / (x^2 - 1) + 5 / (6 (1 - x^(5/3)))), regular at x = 1, where the
+    perturbative expansion ``f_keffresonant_pert`` is used for abs(x - 1) < 1e-2.
+    Not used by the model, see :py:func:`f_spin`.
+
+    Args:
+        x (double): See :py:func:`x_func_spin`
+        x2 (double): x^2
+        x53 (double): x^(5/3)
+
+    Returns:
+        double: f(x)
+    """
     if abs(x-1.) < 1e-2:
         return f_keffresonant_pert(x-1.)
     else:
         return x2*(1./(x2-1.)+5./6/(1.-x53))
 
 cpdef double df(double x, double x2, double x53):
+    """
+    Derivative df/dx of :py:func:`f`, with the perturbative expansion
+    ``df_keffresonant_pert`` for abs(x - 1) < 1e-2.
+    Not used by the model, see :py:func:`df_spin`.
+
+    Args:
+        x (double): See :py:func:`x_func_spin`
+        x2 (double): x^2
+        x53 (double): x^(5/3)
+
+    Returns:
+        double: df/dx
+    """
     if abs(x-1.) < 1e-2:
         return df_keffresonant_pert(x-1.)
     else:
         return 2.*x*(-1./(x2 - 1.)/(x2 - 1.) + 5./6.*(1. - 1./6.*x53)/(1. - x53)/(1. - x53))
 
 cpdef double f_spin_pert(double z, double omegal, double spinshift):
+    """
+    Expansion of :py:func:`f_spin` to fourth order in z = x - 1 around the removable
+    singularity at the resonance x = 1.
+
+    Args:
+        z (double): x - 1
+        omegal (double): The f-mode angular frequency, in units of the total mass
+        spinshift (double): The spin-induced shift of omegal, in units of the total mass
+
+    Returns:
+        double: f(x)
+    """
     cdef double[5] p
     p[0] = -0.08333333333333333*((omegal - 3*spinshift)*(omegal - spinshift))/omegal**2
     p[1] = (
@@ -972,6 +1122,17 @@ cpdef double f_spin_pert(double z, double omegal, double spinshift):
     return (((p[4]*z + p[3])*z + p[2])*z + p[1])*z + p[0]
 
 cpdef double df_spin_pert(double z, double omegal, double spinshift):
+    """
+    Derivative df/dx of :py:func:`f_spin_pert`.
+
+    Args:
+        z (double): x - 1
+        omegal (double): The f-mode angular frequency, in units of the total mass
+        spinshift (double): The spin-induced shift of omegal, in units of the total mass
+
+    Returns:
+        double: df/dx
+    """
     cdef double[4] p
     p[0] = (
         -0.004629629629629629*(
@@ -998,6 +1159,21 @@ cpdef double df_spin_pert(double z, double omegal, double spinshift):
     return ((p[3]*z + p[2])*z + p[1])*z + p[0]
 
 cpdef double f_spin(double x, double x2, double x53, double omega_l, double spinshift):
+    """
+    Non-resonant part f(x) of the effective Love number with the spin-shifted f-mode
+    frequency, see :py:func:`k_eff_amplification`. It is regular at the resonance x = 1,
+    where the expansion :py:func:`f_spin_pert` is used for abs(x - 1) < 1e-2.
+
+    Args:
+        x (double): See :py:func:`x_func_spin`
+        x2 (double): x^2
+        x53 (double): x^(5/3)
+        omega_l (double): The f-mode angular frequency, in units of the total mass
+        spinshift (double): The spin-induced shift of omega_l, in units of the total mass
+
+    Returns:
+        double: f(x)
+    """
     if abs(x-1.) < 1e-2:
         return f_spin_pert(x-1., omega_l, spinshift)
     else:
@@ -1012,6 +1188,20 @@ cpdef double f_spin(double x, double x2, double x53, double omega_l, double spin
         )
 
 cpdef double df_spin(double x, double x2, double x53, double omega_l, double spinshift):
+    """
+    Derivative df/dx of :py:func:`f_spin`, with the expansion :py:func:`df_spin_pert` for
+    abs(x - 1) < 1e-2.
+
+    Args:
+        x (double): See :py:func:`x_func_spin`
+        x2 (double): x^2
+        x53 (double): x^(5/3)
+        omega_l (double): The f-mode angular frequency, in units of the total mass
+        spinshift (double): The spin-induced shift of omega_l, in units of the total mass
+
+    Returns:
+        double: df/dx
+    """
     if abs(x-1.) < 1e-2:
         return df_spin_pert(x-1., omega_l, spinshift)
     else:

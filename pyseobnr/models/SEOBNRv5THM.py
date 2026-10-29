@@ -55,7 +55,29 @@ logger = logging.getLogger(__name__)
 
 
 class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
-    """Represents an aligned-spin SEOBNRv5HM waveform with new MR choices and tidal effects."""
+    """
+    Represents an aligned-spin waveform model for binary neutron stars, built on the
+    binary-black-hole model SEOBNRv5HM.
+
+    Compared to SEOBNRv5HM, the model includes
+
+    * adiabatic and dynamical (f-mode) tides of quadrupolar and octupolar order and the
+      spin-induced quadrupole, octupole and hexadecapole of each star in the Hamiltonian
+      (:py:class:`~pyseobnr.eob.hamiltonian.Ham_align_v5T.Ham_align_DT_C`),
+    * tidal contributions to the factorized modes and the radiation-reaction force,
+    * a merger time calibrated to binary-neutron-star numerical-relativity simulations,
+      a phenomenological model of the pre-merger (2,2) mode, and a tapering of all modes
+      after the merger instead of a ringdown.
+
+    Matter parameters that are not given are computed from the quadrupolar tidal
+    deformabilities through quasi-universal relations
+    (:py:mod:`pyseobnr.eob.utils.universal_relations`). A body with vanishing tidal
+    deformability is treated as a black hole.
+
+    The model is described in [Haberland2025]_; its frequency-domain version (stationary
+    phase approximation combined with an FFT of the late inspiral and merger, used when
+    the setting ``stationary_phase_approximation`` is ``True``) in [Haberland2026]_.
+    """
 
     def __init__(
         self,
@@ -89,57 +111,84 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
         """
         Initialize the aligned-spin SEOBNRv5THM (tidal) approximant.
 
-        :param q: Mass ratio :math:`m1/m2 >= 1`.
+        All matter parameters of a body are dimensionless and normalized by the mass of
+        that body (:math:`G=c=1`). The defaults ``None`` let the model compute the
+        parameter from quasi-universal relations
+        (:py:mod:`pyseobnr.eob.utils.universal_relations`), see
+        :py:meth:`_apply_universal_relations`.
+        If ``lambda2Tidal1`` (``lambda2Tidal2``) is 0, the primary (secondary) is a black
+        hole: all its other matter parameters are then set to their black-hole values and
+        the values passed for them are ignored.
+
+        :param q: Mass ratio :math:`m_1/m_2 \\ge 1`.
         :param chi_1: Dimensionless z-component of the primary spin.
         :param chi_2: Dimensionless z-component of the secondary spin.
-        :param omega0: Initial orbital frequency (geometric units, M=1).
-        :param H: Hamiltonian class to use.
+        :param omega0: Initial orbital frequency (geometric units, M=1). It is lowered (with
+            a warning) to at most 0.015 and to at most :math:`1.4^{-3/2}` times the
+            orbital frequency of the first f-mode resonance (see
+            :py:func:`~pyseobnr.eob.utils.universal_relations.LowestFmodeResonance`), and
+            to the reference frequency ``f_ref`` of the settings if that is lower.
+        :param H: Hamiltonian class to use, instantiated with the EOB parameters of the
+            model (:py:class:`~pyseobnr.eob.hamiltonian.Ham_align_v5T.Ham_align_DT_C`).
         :param RR: Radiation-reaction force to use.
-        :param settings: Model settings (e.g. M, dt, postadiabatic, postadiabatic_type,
-            return_modes, spinshift, spinmultipoles, ...).
-        :param lambda2Tidal1: Quadrupolar adiabatic tidal deformability of primary in units of
-            :math:`m1 = (2/3 k2/C^5)`.
-        :param lambda2Tidal2: Quadrupolar adiabatic tidal deformability of secondary in units of
-            :math:`m2 = (2/3 k2/C^5)`.
-        :param omega02Tidal1: Quadrupolar f-mode resonance frequency of primary in units of ``m1``,
-            ``None`` (default) for determination via quasi-universal relation, 0. for adiabatic tides.
-        :param omega02Tidal2: Quadrupolar f-mode resonance frequency of secondary in units of ``m2``,
-            ``None`` (default) for determination via quasi-universal relation, 0. for adiabatic tides.
-        :param spinshiftomega02Tidal1: Spin-induced shift of the quadrupolar f-mode resonance of
-            primary in units of ``m1``,``None`` (default) for determination via quasi-universal relation,
-            0. for ignorance of this effect.
-        :param spinshiftomega02Tidal2: Spin-induced shift of the quadrupolar f-mode resonance of secondary
-            in units of ``m2``, ``None`` (default) for determination via quasi-universal relation,
-            0. for ignorance of this effect.
-        :param lambda3Tidal1: Octupolar adiabatic tidal deformability of primary in units of ``m1``,
-            ``None`` (default) for determination from lambda2Tidal1 via quasi-universal relation,
-            0. to switch off octupolar adiabatic tides.
-        :param lambda3Tidal2: Octupolar adiabatic tidal deformability of secondary in units of ``m2``,
-            ``None`` (default) for determination from lambda2Tidal2 via quasi-universal relation, 0. to switch
-            off octupolar adiabatic tides.
-        :param omega03Tidal1: Octupolar f-mode resonance frequency of primary in units of ``m1``,
-            ``None`` (default) for determination via quasi-universal relation, 0. for adiabatic tides.
-        :param omega03Tidal2: Octupolar f-mode resonance frequency of secondary in units of ``m2``,
-            ``None`` for determination via quasi-universal relation, 0. for adiabatic tides.
-        :param spinshiftomega03Tidal1: Spin-induced shift of the octupolar f-mode resonance of primary
-            in units of ``m1``, ``None`` (default) for determination via quasi-universal relation,
-            0. for ignorance of this effect
-        :param spinshiftomega03Tidal2: Spin-induced shift of the octupolar f-mode resonance of
-            secondary in units of ``m2``, ``None`` (default) for determination via quasi-universal relation,
-            0. for ignorance of this effect
-        :param CES21: Spin-induced quadrupole-monopole coefficient (C_ES2, kappa_1) of the primary,
-            ``None`` (default) for determination via quasi-universal relation, 1. for the black-hole value
-        :param CES22: Spin-induced quadrupole-monopole coefficient (C_ES2, kappa_2) of the secondary,
-            ``None`` (default) for determination via quasi-universal relation, 1. for the black-hole value
-        :param CBS31: Spin-induced octupole coefficient (C_BS3) of the primary,
-            ``None`` (default) for determination via quasi-universal relation, 1. for the black-hole value
-        :param CBS32: Spin-induced octupole coefficient (C_BS3) of the secondary,
-            ``None`` (default) for determination via quasi-universal relation, 1. for the black-hole value
-        :param CES41: Spin-induced hexadecapole coefficient (C_ES4) of the primary,
-            ``None`` (default) for determination via quasi-universal relation, 1. for the black-hole value
-        :param CES42: Spin-induced hexadecapole coefficient (C_ES4) of the secondary,
-            ``None`` (default) for determination via quasi-universal relation, 1. for the black-hole value
-        :param BBH_model=None: Model used for the computation of the NQCs.
+        :param settings: Model settings overriding the defaults of
+            :py:meth:`_default_settings`: ``M`` (total mass in solar masses, 3), ``dt``
+            (time spacing in seconds), ``postadiabatic`` (``True``), ``return_modes``
+            (``[(2, 2)]``), ``spinshift`` and ``spinmultipoles`` (``True``, include the
+            spin-induced shifts of the f-mode frequencies and the spin-induced
+            multipoles). Other keys read by the model include ``f_ref``
+            (reference frequency in Hz), ``lmax``, ``lmax_nyquist``, ``PA_order``,
+            ``tol_PA``, ``rtol_ode``, ``atol_ode``, ``step_back``, ``DeltaT`` (overrides
+            the NR-calibrated time between the reference point and the merger),
+            ``tau_phase``, ``extra_PN_terms``, ``extra_tidal_terms``,
+            ``dynamic_mode_flux`` and, for the frequency-domain version,
+            ``stationary_phase_approximation``, ``frequency_array`` and
+            ``conditioning_tapers``.
+        :param lambda2Tidal1: Quadrupolar adiabatic tidal deformability of the primary,
+            :math:`\\Lambda_{2} = \\frac{2}{3} k_2 C^{-5}` with Love number :math:`k_2`
+            and compactness :math:`C`. 0 for a black hole.
+        :param lambda2Tidal2: Quadrupolar adiabatic tidal deformability of the secondary,
+            as ``lambda2Tidal1``.
+        :param omega02Tidal1: Angular frequency :math:`m_1 \\omega_{02}` of the quadrupolar
+            f-mode of the non-rotating primary. ``None`` (default) for the
+            quasi-universal relation with ``lambda2Tidal1``, 0. for adiabatic tides. The
+            resonance is at ``omega02Tidal1 + spinshiftomega02Tidal1``.
+        :param omega02Tidal2: Same as ``omega02Tidal1`` for the secondary.
+        :param spinshiftomega02Tidal1: Spin-induced shift of the quadrupolar f-mode
+            angular frequency of the primary, in units of :math:`1/m_1`. ``None``
+            (default) for the quasi-universal relation with ``lambda2Tidal1``, ``chi_1``
+            and the f-mode frequency, 0. to ignore this effect.
+        :param spinshiftomega02Tidal2: Same as ``spinshiftomega02Tidal1`` for the secondary.
+        :param lambda3Tidal1: Octupolar adiabatic tidal deformability of the primary,
+            :math:`\\Lambda_{3} = \\frac{2}{15} k_3 C^{-7}`. ``None`` (default) for the
+            quasi-universal relation with ``lambda2Tidal1``, 0. to switch off octupolar
+            (adiabatic and dynamical) tides.
+        :param lambda3Tidal2: Same as ``lambda3Tidal1`` for the secondary.
+        :param omega03Tidal1: Angular frequency :math:`m_1 \\omega_{03}` of the octupolar
+            f-mode of the non-rotating primary. ``None`` (default) for the
+            quasi-universal relation with the octupolar deformability, 0. for adiabatic
+            octupolar tides.
+        :param omega03Tidal2: Same as ``omega03Tidal1`` for the secondary.
+        :param spinshiftomega03Tidal1: Spin-induced shift of the octupolar f-mode angular
+            frequency of the primary, in units of :math:`1/m_1`. ``None`` (default) for
+            the quasi-universal relation, 0. to ignore this effect.
+        :param spinshiftomega03Tidal2: Same as ``spinshiftomega03Tidal1`` for the secondary.
+        :param CES21: Spin-induced quadrupole (quadrupole-monopole) coefficient
+            :math:`\\kappa_1 = C_{ES^2}` of the primary. ``None`` (default) for the
+            quasi-universal relation with ``lambda2Tidal1``, 1. for the black-hole value.
+        :param CES22: Same as ``CES21`` for the secondary.
+        :param CBS31: Spin-induced octupole coefficient :math:`C_{BS^3}` of the primary.
+            ``None`` (default) for the quasi-universal relation with ``CES21``, 1. for the
+            black-hole value.
+        :param CBS32: Same as ``CBS31`` for the secondary.
+        :param CES41: Spin-induced hexadecapole coefficient :math:`C_{ES^4}` of the
+            primary. ``None`` (default) for the quasi-universal relation with ``CES21``,
+            1. for the black-hole value.
+        :param CES42: Same as ``CES41`` for the secondary.
+        :param BBH_model: Not used to compute the waveform
+            (:py:func:`~pyseobnr.generate_waveform.generate_modes_opt` passes ``None``).
+            If given, the NQC coefficients of this model are stored in the attribute
+            ``BBH_NQCs``.
         """
 
         super().__init__()
@@ -389,6 +438,24 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
         self.PA_order: Final = self.settings.get("PA_order", 8)
 
     def _default_settings(self) -> dict[str, Any]:
+        """
+        Default settings of the model.
+
+        * ``M``: total mass in solar masses (3),
+        * ``dt``: time spacing of the returned modes, in seconds,
+        * ``postadiabatic``: use the post-adiabatic dynamics for the early inspiral
+          (``True``),
+        * ``return_modes``: modes to return (``[(2, 2)]``); the model can return any of
+          the modes (2,2), (2,1), (3,3), (3,2), (4,4), (4,3) and (5,5), and the (2,2)
+          mode has to be included,
+        * ``spinshift``: include the spin-induced shifts of the f-mode frequencies
+          (``True``); if ``False`` they are set to 0,
+        * ``spinmultipoles``: include the spin-induced multipoles of the neutron stars
+          (``True``); if ``False`` their coefficients are set to the black-hole value 1,
+        * ``debug`` and ``use_nqcs`` are not used by this model.
+
+        :returns: the dictionary of default settings.
+        """
         settings = dict(
             M=3.0,  # Total mass in solar masses
             dt=1.4776472842923804e-05,  # Desired time spacing, *in seconds*
@@ -406,7 +473,12 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
         self, *, phys_pars: dict | None, eob_pars: EOBParams | None = None
     ):
         """
-        Re-initialize all parameters to make sure everything is reset
+        Re-initialize all parameters to make sure everything is reset.
+
+        The EOB parameters are created with the tidal parameters
+        (``tidal_model=True``), and the flux options ``extra_PN_terms``,
+        ``extra_tidal_terms`` (tidal contributions to the modes and the flux) and
+        ``dynamic_mode_flux`` are read from the settings.
         """
         assert eob_pars is None
         super()._initialize_params(
@@ -432,8 +504,17 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
         )
 
     def __call__(self):
-        # Evaluate the model
+        """
+        Waveform model evaluation.
 
+        Sets the time between the reference point of the dynamics and the merger,
+        ``NR_deltaT`` (the binary-neutron-star fit
+        :py:func:`~pyseobnr.eob.fits.fits_Hamiltonian.NR_deltaT_Tidal` plus the spin
+        dependence of SEOBNRv5HM, unless given as the setting ``DeltaT``), the
+        calibration coefficients of the Hamiltonian and the second-order self-force
+        amplitude coefficients, and then computes the waveform with
+        :py:meth:`_evaluate_model`.
+        """
         # Initialize the containers
         self._initialize_params(phys_pars=self.phys_pars)
 
@@ -496,6 +577,33 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
         chi_1,
         chi_2,
     ):
+        """
+        Set the matter parameters of both bodies, computing those given as ``None``
+        from quasi-universal relations (see Appendix A of [Haberland2025]_ and
+        :py:mod:`pyseobnr.eob.utils.universal_relations`):
+
+        * ``omega02Tidal`` from ``lambda2Tidal``
+          (:py:func:`~pyseobnr.eob.utils.universal_relations.UniversalRelationomega02TidalVSlambda2Tidalv2`),
+        * ``spinshiftomega02Tidal`` from ``lambda2Tidal``, the spin and ``omega02Tidal``
+          (:py:func:`~pyseobnr.eob.utils.universal_relations.UniversalRelationSpinShiftomega02VSlambda2Tidal`),
+        * ``lambda3Tidal`` from ``lambda2Tidal``
+          (:py:func:`~pyseobnr.eob.utils.universal_relations.UniversalRelationlambda3TidalVSlambda2Tidal`),
+        * ``omega03Tidal`` from ``lambda3Tidal``
+          (:py:func:`~pyseobnr.eob.utils.universal_relations.UniversalRelationomega03TidalVSlambda3Tidal`),
+        * ``spinshiftomega03Tidal`` from ``lambda2Tidal``, the spin and ``omega03Tidal``
+          (:py:func:`~pyseobnr.eob.utils.universal_relations.UniversalRelationSpinShiftomega03VSlambda2Tidal`),
+        * ``CES2`` from ``lambda2Tidal``
+          (:py:func:`~pyseobnr.eob.utils.universal_relations.UniversalRelationQuadMonVSlambda2Tidal`),
+        * ``CBS3`` and ``CES4`` from ``CES2``
+          (:py:func:`~pyseobnr.eob.utils.universal_relations.UniversalRelationSpinInducedOctupoleVSSpinInducedQuadrupole`,
+          :py:func:`~pyseobnr.eob.utils.universal_relations.UniversalRelationSpinInducedHexadecupoleVSSpinInducedQuadrupole`).
+
+        Each relation uses the values of the previous lines, whether given or computed.
+        A body with ``lambda2Tidal = 0`` is a black hole: its f-mode frequencies, their
+        shifts and its octupolar deformability are set to 0 and its spin-induced
+        multipole coefficients to 1, regardless of the values passed. The parameters are
+        stored as attributes, still normalized by the mass of each body.
+        """
 
         self.lambda2Tidal1 = lambda2Tidal1
         self.lambda2Tidal2 = lambda2Tidal2
@@ -643,6 +751,11 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
         return
 
     def _set_H_coeffs(self):  # noqa: N806
+        """
+        Set the calibration coefficients ``a6`` and ``dSO`` of the Hamiltonian to the
+        SEOBNRv5HM values, calibrated to quasi-circular binary-black-hole NR waveforms
+        (they are not recalibrated with matter).
+        """
         # Actual coeffs inside the Hamiltonian
         a6_fit = a6_NS(self.nu)
         dSO_fit = dSO(self.nu, self.ap, self.am)  # noqa: N806
@@ -651,6 +764,41 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
         self.H.calibration_coeffs.dSO = dSO_fit
 
     def _evaluate_model(self):
+        """
+        Evaluation of the model.
+
+        1. Compute the dynamics, with the post-adiabatic approximation in the early
+           inspiral if the setting ``postadiabatic`` is ``True``, and the ODE integration
+           up to the end of the inspiral (peak of the orbital frequency, turning point of
+           :math:`p_r`, or a minimal separation). The post-adiabatic part ends at the
+           latest at 1.4 times the orbital radius of the first f-mode resonance.
+        2. If the reference frequency differs from the starting frequency, shift the
+           orbital phase to 0 at the reference frequency.
+        3. Find the attachment (merger) time: ``NR_deltaT`` before the time at which the
+           separation equals twice the Kerr ISCO radius of the remnant, at the latest
+           the end of the dynamics. For :math:`\\kappa_2^T < 20` it is blended with the
+           SEOBNRv5HM attachment time, and if :math:`p_r` has a pronounced turning point
+           before it, the model attaches there instead.
+        4. Compute the modes on the dynamics and apply the non-quasi-circular correction,
+           a single amplitude coefficient for the (2,2) mode
+           (:py:func:`~pyseobnr.eob.waveform.compute_hlms.BNS_NQC_correction`); it is
+           switched off if it would amplify the mode by more than
+           :py:data:`~pyseobnr.eob.fits.EOB_fits.NQC_MAX_AMPLITUDE_FACTOR` anywhere up to
+           the attachment.
+        5. Time domain: interpolate the modes to the time step of the settings and attach
+           the pre-merger model of the (2,2) mode and the tapering of all modes
+           (:py:func:`~pyseobnr.eob.waveform.compute_hlms.compute_tidal_tapering_v5T`).
+           Frequency domain (setting ``stationary_phase_approximation``): evaluate each
+           mode with the stationary phase approximation in the inspiral and with an FFT of
+           the late inspiral and merger
+           (:py:mod:`~pyseobnr.eob.waveform.stationary_phase_plus_fft`).
+
+        The modes are stored in ``waveform_modes`` (keys ``"l,m"``, only :math:`m>0`)
+        and their times in ``t`` (geometric units, :math:`t=0` at the attachment; 0 in
+        the frequency domain), the dynamics in ``dynamics``.
+
+        :raises ValueError: if the waveform generation fails.
+        """
         r_ISCO, _ = Kerr_ISCO(  # noqa: N806
             self.chi_1,
             self.chi_2,

@@ -214,14 +214,16 @@ def NR_deltaT_NS(nu):
 @jit(nopython=True)
 def NR_deltaT_Tidal(nu, kappa):
     """
-    Fit for the time difference from reference point to the attachment time for SEOBNRv5T.
+    Fit for the time difference from reference point to the attachment time for SEOBNRv5THM,
+    calibrated to binary-neutron-star NR simulations.
 
-    See Eq(89) in [SEOBNRv5HM-notes]_ .
+    See Sec. III of [Haberland2025]_ .
     The NR_deltaT is done hierarchically, and one needs to add the non-spinning and spinning contributions:
-    NR_deltaT = NR_deltaT_Tidal(nu) +  NR_deltaT(nu, ap, am)
+    NR_deltaT = NR_deltaT_Tidal(nu, kappa) +  NR_deltaT(nu, ap, am)
 
     Args:
         nu (float): reduced mass ratio.
+        kappa (float): tidal coupling constant kappa_2^T.
 
     Returns:
         float: The non-spinning value of NR_deltaT.

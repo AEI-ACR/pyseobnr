@@ -66,6 +66,18 @@ be cited:
   inspiral-merger-ringdown waveform model for tests of general relativity",
   2025, `arXiv:2504.10130 <https://inspirehep.net/literature/2911709>`_.
 
+* **SEOBNRv5THM**: Haberland, Buonanno and Steinhoff, "Modeling matter(s) in
+  SEOBNRv5THM: Generating fast and accurate effective-one-body waveforms for
+  spin-aligned binary neutron stars", *Phys. Rev. D* **112**, 084024 (2025),
+  `arXiv:2503.18934 <https://inspirehep.net/literature/2903856>`_.
+
+  If using its frequency-domain version (stationary phase approximation and FFT,
+  :py:meth:`generate_fd_polarizations_stationary_phase_approximation
+  <pyseobnr.generate_waveform.GenerateWaveform.generate_fd_polarizations_stationary_phase_approximation>`),
+  please also cite: Haberland and Buonanno, "Speed and accuracy for long signals:
+  Frequency-domain effective-one-body waveforms for compact binary coalescences",
+  2026, `arXiv:2606.02690 <https://inspirehep.net/literature/3164832>`_.
+
 Papers on underlying theory
 ----------------------------
 

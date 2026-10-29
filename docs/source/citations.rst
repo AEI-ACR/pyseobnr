@@ -38,6 +38,19 @@ References
 
    Link: https://arxiv.org/abs/2412.12823
 
+.. [Haberland2025] *Modeling matter(s) in SEOBNRv5THM: Generating fast and accurate
+   effective-one-body waveforms for spin-aligned binary neutron stars*,
+   Haberland, Buonanno and Steinhoff, in *Physical Review D112, 084024 (2025)*.
+
+   DOI: `10.1103/d3ns-h77x <https://doi.org/10.1103/d3ns-h77x>`_ .
+
+   Link: https://arxiv.org/abs/2503.18934
+
+.. [Haberland2026] *Speed and accuracy for long signals: Frequency-domain effective-one-body
+   waveforms for compact binary coalescences*, Haberland and Buonanno, 2026.
+
+   Link: https://arxiv.org/abs/2606.02690
+
 .. [Pompili2025] *A parametrized spin-precessing inspiral-merger-ringdown waveform model for tests of general relativity*,
    Pompili, Maggio, Silva, Buonanno, 2025.
 

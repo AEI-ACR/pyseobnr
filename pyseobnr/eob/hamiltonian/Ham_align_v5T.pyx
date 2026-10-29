@@ -2,6 +2,12 @@
 # cython: language_level=3, boundscheck=False, cdivision=True, wraparound=False
 # cython: profile=False, linetrace=False, binding=True, cpow=True
 
+"""
+Aligned-spin EOB Hamiltonian of SEOBNRv5THM with tidal and spin-induced multipole
+effects (:py:class:`Ham_align_DT_C`), see Sec. II A of [Haberland2025]_. The code is
+generated automatically from the symbolic expressions of the Hamiltonian.
+"""
+
 import numpy as np
 cimport numpy as np
 
@@ -46,6 +52,30 @@ cpdef (double, double) evaluate_H(
 ):
     """
     Evaluate the Hamiltonian and xi
+
+    Args:
+      r (double): Separation.
+      prst (double): Tortoise radial momentum.
+      pphi (double): Angular momentum.
+      X_1 (double): m_1/M
+      X_2 (double): m_2/M
+      chi_1 (double): Dimensionless z-spin of the primary.
+      chi_2 (double): Dimensionless z-spin of the secondary.
+      nu (double): Reduced mass ratio.
+      EOBpars (EOBParams): EOB parameters, providing the calibration coefficients a6 and dSO.
+      Tidal1 (double): Tidal contribution of the primary to the A potential, see
+        :py:func:`~pyseobnr.eob.utils.utils_tidal_opt_C.tidal_contribution`.
+      Tidal2 (double): Tidal contribution of the secondary to the A potential.
+      CES21 (double): Spin-induced quadrupole coefficient of the primary.
+      CES22 (double): Spin-induced quadrupole coefficient of the secondary.
+      CBS31 (double): Spin-induced octupole coefficient of the primary.
+      CBS32 (double): Spin-induced octupole coefficient of the secondary.
+      CES41 (double): Spin-induced hexadecapole coefficient of the primary.
+      CES42 (double): Spin-induced hexadecapole coefficient of the secondary.
+
+    Returns:
+        (tuple)  H,xi
+
     """
     # Non-spinning calibration coefficient
     cdef double a6 = EOBpars.c_coeffs.a6
@@ -354,6 +384,21 @@ cpdef (double, double) evaluate_H(
     return H, xi
 
 cdef class Ham_align_DT_C(Hamiltonian_C):
+    """
+    Aligned-spin EOB Hamiltonian of SEOBNRv5THM with matter effects, see Sec. II A of
+    [Haberland2025]_.
+
+    It extends the SEOBNRv5HM Hamiltonian
+    (:py:class:`~pyseobnr.eob.hamiltonian.Ham_align_a6_apm_AP15_DP23_gaugeL_Tay_C.Ham_align_a6_apm_AP15_DP23_gaugeL_Tay_C`)
+    by the adiabatic and dynamical tides of quadrupolar and octupolar order in the A
+    potential (:py:mod:`~pyseobnr.eob.utils.utils_tidal_opt_C`) and by the spin-induced
+    quadrupole, octupole and hexadecapole moments of the two bodies. The matter
+    parameters are read from the ``tidal_params`` of the EOB parameters the Hamiltonian
+    is constructed with.
+
+    The code is generated automatically from the symbolic expressions of the
+    Hamiltonian.
+    """
 
     def __call__(
         self,
@@ -392,7 +437,20 @@ cdef class Ham_align_DT_C(Hamiltonian_C):
         double m_2,
     ):
         """
-        Hamiltonian of spinning SEOBNRv5T, including spin effects
+        Evaluate the aligned-spin SEOBNRv5THM Hamiltonian as well as several potentials.
+        See Sec. II A of [Haberland2025]_.
+
+        Args:
+          q (tuple[double, double]): Canonical positions (r,phi).
+          p (tuple[double, double]): Canonical momenta  (prstar,pphi).
+          chi_1 (double): Dimensionless z-spin of the primary.
+          chi_2 (double): Dimensionless z-spin of the secondary.
+          m_1 (double): Primary mass component.
+          m_2 (double): Secondary mass component.
+
+        Returns:
+           (tuple)  H,xi, A, Bnp, Bnpa, Qq, Heven, Hodd
+
         """
         cdef double r = q[0]
         # cdef double phi = q[1]
@@ -740,7 +798,19 @@ cdef class Ham_align_DT_C(Hamiltonian_C):
         double m_2
     ):
         """
-        Jacobian of the SEOBNRv5HM Hamiltonian
+        Compute the gradient of the Hamiltonian in polar coordinates.
+
+        Args:
+          q (tuple[double, double]): Canonical positions (r,phi).
+          p (tuple[double, double]): Canonical momenta  (prstar,pphi).
+          chi_1 (double): Dimensionless z-spin of the primary.
+          chi_2 (double): Dimensionless z-spin of the secondary.
+          m_1 (double): Primary mass component.
+          m_2 (double): Secondary mass component.
+
+        Returns:
+           (tuple) dHdr, dHdphi, dHdpr, dHdpphi
+
         """
         cdef double r = q[0]
         # cdef double phi = q[1]
@@ -1373,7 +1443,19 @@ cdef class Ham_align_DT_C(Hamiltonian_C):
 
     cpdef hessian(self, qp_param_t q, qp_param_t p, double chi_1, double chi_2, double m_1, double m_2):
         """
-        Hessian of the SEOBNRv5HM Hamiltonian
+        Evaluate the Hessian of the Hamiltonian.
+
+        Args:
+          q (tuple[double, double]): Canonical positions (r,phi).
+          p (tuple[double, double]): Canonical momenta  (prstar,pphi).
+          chi_1 (double): Dimensionless z-spin of the primary.
+          chi_2 (double): Dimensionless z-spin of the secondary.
+          m_1 (double): Primary mass component.
+          m_2 (double): Secondary mass component.
+
+        Returns:
+           (np.array) 4x4 matrix of the second derivatives with respect to (r, phi, prstar, pphi)
+
         """
         cdef double r = q[0]
         # cdef double phi = q[1]
@@ -2965,8 +3047,19 @@ cdef class Ham_align_DT_C(Hamiltonian_C):
         double m_1,
         double m_2
     ):
-        r"""
-        Compute the tortoise factor \csi to convert between pr and prst.
+        """
+        Compute the tortoise factor :math:`\\xi` to convert between :math:`p_r` and :math:`p_{r_*}`.
+
+        Args:
+          q (tuple[double, double]): Canonical positions (r,phi).
+          p (tuple[double, double]): Canonical momenta  (prstar,pphi).
+          chi_1 (double): Dimensionless z-spin of the primary.
+          chi_2 (double): Dimensionless z-spin of the secondary.
+          m_1 (double): Primary mass component.
+          m_2 (double): Secondary mass component.
+
+        Returns:
+           (double) xi
         """
         cdef double r = q[0]
         # cdef double phi = q[1]
@@ -3112,7 +3205,18 @@ cdef class Ham_align_DT_C(Hamiltonian_C):
         double m_2
     ):
         """
-        Compute the dynamics from the Hamiltonian,i.e., dHdr, dHdphi, dHdpr, dHdpphi,H and xi.
+        Compute the dynamics from the Hamiltonian: dHdr, dHdphi, dHdpr, dHdpphi, H and xi.
+
+        Args:
+          q (tuple[double, double]): Canonical positions (r,phi).
+          p (tuple[double, double]): Canonical momenta  (prstar,pphi).
+          chi_1 (double): Dimensionless z-spin of the primary.
+          chi_2 (double): Dimensionless z-spin of the secondary.
+          m_1 (double): Primary mass component.
+          m_2 (double): Secondary mass component.
+
+        Returns:
+           (tuple) dHdr, dHdphi, dHdpr, dHdpphi, H and xi
         """
         cdef double r = q[0]
         # cdef double phi = q[1]
@@ -3744,7 +3848,18 @@ cdef class Ham_align_DT_C(Hamiltonian_C):
 
     cpdef double omega(self, qp_param_t q, qp_param_t p, double chi_1, double chi_2, double m_1, double m_2):
         """
-        Compute the orbital frequency (dHdpphi) from the Hamiltonian.
+        Compute the orbital frequency from the Hamiltonian.
+
+        Args:
+          q (tuple[double, double]): Canonical positions (r,phi).
+          p (tuple[double, double]): Canonical momenta  (prstar,pphi).
+          chi_1 (double): Dimensionless z-spin of the primary.
+          chi_2 (double): Dimensionless z-spin of the secondary.
+          m_1 (double): Primary mass component.
+          m_2 (double): Secondary mass component.
+
+        Returns:
+           (double) dHdpphi
         """
         cdef double r = q[0]
         # cdef double phi = q[1]
@@ -4117,7 +4232,19 @@ cdef class Ham_align_DT_C(Hamiltonian_C):
         double m_2
     ):
         """
-        Auxiliary derivatives of the SEOBNRv5HM Hamiltonian.
+        Compute derivatives of the potentials which are used in the post-adiabatic approximation.
+
+        Args:
+          q (tuple[double, double]): Canonical positions (r,phi).
+          p (tuple[double, double]): Canonical momenta  (prstar,pphi).
+          chi_1 (double): Dimensionless z-spin of the primary.
+          chi_2 (double): Dimensionless z-spin of the secondary.
+          m_1 (double): Primary mass component.
+          m_2 (double): Secondary mass component.
+
+        Returns:
+           (tuple) dAdr, dBnpdr, dBnpadr, dxidr, dQdr, dQdprst, dHodddr
+
         """
         cdef double r = q[0]
         # cdef double phi = q[1]
