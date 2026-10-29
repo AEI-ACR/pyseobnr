@@ -483,7 +483,7 @@ def test_SEOBNRv5THM_diff_TD():
 
         >>> np.array(_gen_test_data_thm("TD"))
     """
-    expected_result = np.array([5.90713091e-21, 5.87432605e-21])
+    expected_result = np.array([5.90635570e-21, 5.87497158e-21])
     new_result = np.array(_gen_test_data_thm("TD"))
     np.testing.assert_allclose(
         new_result, expected_result, rtol=1e-4, err_msg="SEOBNRv5THM TD test failed"
@@ -498,7 +498,7 @@ def test_SEOBNRv5THM_diff_FD():
         >>> np.array(_gen_test_data_thm("FD"))
     """
     expected_result = np.array(
-        [1.39127128e-24, 1.42410130e03, 2.39367774e-24, 6.52096475e02]
+        [1.63293542e-24, 6.57277156e02, 2.76185577e-24, 6.44269646e02]
     )
     new_result = np.array(_gen_test_data_thm("FD"))
     np.testing.assert_allclose(

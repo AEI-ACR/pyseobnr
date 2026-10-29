@@ -872,14 +872,32 @@ def compute_tidal_tapering_v5T(
         phase_shift = -intrp_phase_sync(t_shift[idx_tapering + ref]) + phase[ref]
         phi_match = intrp_phase(t_a) + phase_shift
 
+    # Above the Nyquist frequency of the output grid np.unwrap loses 2 pi per
+    # sample, and the boost below multiplies the phase, so a lost 2 pi does not
+    # drop out: inside the fine window take the phase of the output samples from
+    # the fine (2,2) mode
+    in_fine = np.flatnonzero(t_shift[idx_tapering : idx + 1] >= t_for_compute[0] - t_a)
+    if len(in_fine):
+        phase[in_fine] = InterpolatedUnivariateSpline(
+            t_for_compute - t_a, phase_for_compute + phase_shift
+        )(t_shift[idx_tapering + in_fine])
+
     if omega_IV > omega_match:
-        # This quantity is the residual from the start, to be used in the integration
-        dphi = -B_omega * np.exp(t_shift[idx_tapering] / tau_phase) * phase[0]
+        # The boost starts at t_a - 15 damping_time. The integral below is a
+        # first-order sum, exact neither in its step nor under phase -> phase +
+        # const, so both are tied to that time rather than to the output grid:
+        # the sum starts there, not at the output sample before it, and the
+        # phase is boosted relative to its value there, not to its wrapped
+        # angle at that sample
+        t_boost = max(-15 * damping_time, t_shift[idx_tapering])
+        phase_boost = InterpolatedUnivariateSpline(
+            t_shift[idx_tapering : idx_tapering + 4], phase[:4]
+        )(t_boost)
 
         # The following interpolation is needed, such that the dependence on dt
         # vanishes. 1000 data points proves good enough and reproduces the input
         # values to the 1% level
-        independent_t = np.linspace(t_shift[idx_tapering], 0.0, 1000)
+        independent_t = np.linspace(t_boost, 0.0, 1000)
         dt_new = independent_t[1] - independent_t[0]
 
         # We also need to augment the fine dynamics, as otherwise we will get errors for
@@ -909,7 +927,7 @@ def compute_tidal_tapering_v5T(
         #   t_shift[idx_tapering : idx + 1],
         #   phase[:idx - idx_tapering + 1]*np.exp(t_shift[idx_tapering : idx + 1]/tau_phase))(independent_t)
         equidistant_integrand_fine = InterpolatedUnivariateSpline(
-            all_times, all_phase * np.exp(all_times / tau_phase)
+            all_times, (all_phase - phase_boost) * np.exp(all_times / tau_phase)
         )
         equidistant_integrand = equidistant_integrand_fine(independent_t)
         equidistant_integral = dt_new * np.cumsum(equidistant_integrand)
@@ -925,65 +943,44 @@ def compute_tidal_tapering_v5T(
         # [t_tapering, t_match]:
         # Compute the boosted phase
         new_phase[: idx - idx_tapering + 1] = (
-            phase[: idx - idx_tapering + 1]
+            (phase[: idx - idx_tapering + 1] - phase_boost)
             * (1.0 + B_omega * np.exp(t_shift[idx_tapering : idx + 1] / tau_phase))
             - phase_integrated
-            + dphi
+            + phase_boost
         )
         # if A < 0:
         #     print('Weird waveform that has higher omega than IVs at matching time. Will try to remedy.')
         #     new_phase[:idx - idx_tapering + 1] = phase[:idx - idx_tapering + 1]
 
-        # Compute the boosted phase and frequency *at the time t_a*, which might be
-        # after t_match
-        # This is necessary to ensure a smooth frequency throughout the tapering and
-        # independently on the dt chosen
-
-        new_phase_interp = InterpolatedUnivariateSpline(
-            t_IMR[idx - 3 : idx + 1],
-            new_phase[idx - idx_tapering - 3 : idx - idx_tapering + 1],
+        # Compute the boosted phase and frequency *at the time t_a*, where the
+        # transition below starts: the value and the first two derivatives of
+        # the expression above at t_shift = 0, from the fine (2,2) quantities at
+        # t_a (phi_match, omega_match, domega_match). Taken from the output
+        # samples at t_match
+        b_phase = B_omega / tau_phase
+        dphase_a = phi_match - phase_boost
+        phi_a = phase_boost + dphase_a * (1.0 + B_omega) - b_phase * phase_integral(0.0)
+        omega_a = (1.0 + B_omega) * omega_match - b_phase * (
+            dphase_a - phase_integral(0.0, 1)
         )
-
-        phi_a = new_phase_interp(t_match)
-        omega_a = -new_phase_interp.derivative(1)(t_match)
-        domega_match_boosted = -new_phase_interp.derivative(2)(t_match)
-
-        # phi_a = (phi_match * (1. + B_omega) + dphi - B_omega/tau_phase * equidistant_integral[-1] )
-        # omega_a = - (B_omega/tau_phase*phi_match - (1+B_omega)*omega_match - B_omega/tau_phase *
-        #               equidistant_integrand_fine(0))
-        # # omega_a = omega_IV - A/tau_phase*(phi_match - phase_integral.derivative()(0))
-        # omega_a = - (   intrp_phase = InterpolatedUnivariateSpline(
-        # t_for_compute[left:right], phase_for_compute[left:right]
-        # ))
-        # print(f"Frequency residual = {(omega_a - omega_IV)/omega_IV*1e2} %")
+        domega_match_boosted = (
+            (1.0 + B_omega) * domega_match
+            + 2 * b_phase * omega_match
+            - b_phase / tau_phase * dphase_a
+            + b_phase * phase_integral(0.0, 2)
+        )
 
         delta_omega = omega_asymp - omega_a
 
         # Frequency tapering
-        # domega_match_boosted = (
-        #       (1+A)*domega_match + 2*A/tau_phase*omega_match - A/tau_phase**2*phi_a
-        #       + A/tau_phase*phase_integral.derivative(2)(0)
-        # )
-        # domega_match_boosted = - ( B_omega/tau_phase**2 * phi_match
-        #                          - 2 * B_omega/tau_phase*omega_match
-        #                          + (1+B_omega)*domega_match
-        #                          - B_omega/tau_phase*equidistant_integrand_fine.derivative()(0))
-        # domega_match_boosted = - (new_phase[idx - idx_tapering] + new_phase[idx - idx_tapering - 2]
-        #                          - 2*new_phase[idx - idx_tapering - 1]) / dt
         tau_freq = delta_omega / domega_match_boosted
 
     else:
         # Just continue the phase if the IVs are too low
         new_phase[: idx - idx_tapering + 1] = phase[: idx - idx_tapering + 1]
 
-        new_phase_interp = InterpolatedUnivariateSpline(
-            t_IMR[idx - 3 : idx + 1],
-            phase[idx - idx_tapering - 3 : idx - idx_tapering + 1],
-        )
-
-        phi_a = new_phase_interp(t_match)
-        omega_match = -new_phase_interp.derivative(1)(t_match)
-        domega_match = -new_phase_interp.derivative(2)(t_match)
+        # The transition below starts at t_a, from the fine (2,2) mode there
+        phi_a = phi_match
         delta_omega = omega_asymp - omega_match
         tau_freq = delta_omega / domega_match
 
@@ -996,9 +993,10 @@ def compute_tidal_tapering_v5T(
     )
 
     # [t_match, t_IMR[-1]]:
-    # Transition the phase smoothly with the frequeny reaching it's asymptotal value
+    # Transition the phase smoothly with the frequeny reaching it's asymptotal value,
+    # from t_a itself (every sample after t_match is after t_a)
 
-    t_freq = t_IMR[idx + 1 :] - t_match
+    t_freq = t_IMR[idx + 1 :] - t_a
     new_phase[idx - idx_tapering + 1 :] = (
         phi_a
         - omega_asymp * (t_freq)
@@ -1068,8 +1066,11 @@ def compute_tidal_tapering_v5T(
                 idx - idx_tapering + 1 + int(ringdown_time // dt) + 10, dtype=np.float64
             )
 
-            # Keep the original phase up till t_a - 12M
-            new_phase[: idx_freq - idx_tapering] = phase[: idx_freq - idx_tapering]
+            # Keep the original phase up to and including the last grid point at or
+            # before t_a - 12M
+            new_phase[: idx_freq - idx_tapering + 1] = phase[
+                : idx_freq - idx_tapering + 1
+            ]
 
             # Keep the inspiral amplitude times the window up to and including
             # t_match, the last grid point at or before t_a, as for the (2,2) mode
@@ -1079,9 +1080,10 @@ def compute_tidal_tapering_v5T(
                 / (1 + np.exp((t_IMR[idx_tapering : idx + 1] - t_a - 15) / tau))
             )
 
-            # Transition the phase smoothly with the frequeny reaching it's asymptotal value
-            t_freq = t_IMR[idx_freq:]
-            new_phase[idx_freq - idx_tapering :] = (
+            # Transition the phase smoothly with the frequeny reaching it's asymptotal value,
+            # strictly after t_a - 12M (before it, this is not the inspiral phase)
+            t_freq = t_IMR[idx_freq + 1 :]
+            new_phase[idx_freq - idx_tapering + 1 :] = (
                 phi_match
                 - omega_match * (t_freq - t_a + 12)
                 - 12 * delta_omega * (np.exp(-(t_freq - t_a + 12) / 12) - 1)
