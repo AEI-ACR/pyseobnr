@@ -22,6 +22,15 @@ NQC_MIN_AMPLITUDE_FACTOR = 0.1
 # is switched off rather than clamped (see SEOBNRv5THM_opt).
 NQC_MAX_AMPLITUDE_FACTOR = 2.0
 
+# Below that factor a positive coefficient can still turn an earlier excursion of
+# p_r into a hump before the merger, a double peak of the (2,2) amplitude. The
+# coefficient is lowered until the corrected inspiral amplitude nowhere falls
+# below an earlier value by more than NQC_MAX_DIP of its value at the attachment,
+# checked up to NQC_DIP_MARGIN (in M) before the attachment, since the merger model
+# reshapes the last stretch (see SEOBNRv5THM_opt).
+NQC_MAX_DIP = 1e-3
+NQC_DIP_MARGIN = 100.0
+
 # Pre-cache the QNM interpolants
 modes_qnm = [(2, 2), (2, 1), (3, 3), (3, 2), (4, 4), (4, 3), (5, 5)]
 _qnm_cache = {}

@@ -9,7 +9,7 @@ import lal
 import numpy as np
 from pygsl_lite import spline
 from scipy.interpolate import CubicSpline
-from scipy.optimize import root
+from scipy.optimize import brentq, root
 
 from ..eob.dynamics.integrate_ode_tidal import compute_dynamics_opt_tidal
 from ..eob.dynamics.postadiabatic_C import Kerr_ISCO
@@ -17,7 +17,7 @@ from ..eob.dynamics.postadiabatic_C_fast import (
     compute_combined_dynamics as compute_combined_dynamics_fast,
 )
 from ..eob.fits import GSF_amplitude_fits, NR_deltaT, NR_deltaT_NS, a6_NS, dSO
-from ..eob.fits.EOB_fits import NQC_MAX_AMPLITUDE_FACTOR
+from ..eob.fits.EOB_fits import NQC_DIP_MARGIN, NQC_MAX_AMPLITUDE_FACTOR, NQC_MAX_DIP
 from ..eob.fits.fits_Hamiltonian import NR_deltaT_Tidal
 from ..eob.hamiltonian import Hamiltonian
 from ..eob.utils.containers import EOBParams
@@ -784,7 +784,9 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
            (:py:func:`~pyseobnr.eob.waveform.compute_hlms.BNS_NQC_correction`); it is
            switched off if it would amplify the mode by more than
            :py:data:`~pyseobnr.eob.fits.EOB_fits.NQC_MAX_AMPLITUDE_FACTOR` anywhere up to
-           the attachment.
+           the attachment, and otherwise lowered where it would give the amplitude a
+           second peak before the merger (a fall below an earlier value of more than
+           :py:data:`~pyseobnr.eob.fits.EOB_fits.NQC_MAX_DIP`).
         5. Time domain: interpolate the modes to the time step of the settings and attach
            the pre-merger model of the (2,2) mode and the tapering of all modes
            (:py:func:`~pyseobnr.eob.waveform.compute_hlms.compute_tidal_tapering_v5T`).
@@ -1092,6 +1094,11 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
             # amplitude. a1 <= 0 only reduces the amplitude and is bounded in
             # EOBCalculateNQCCoefficients_freeattach_BNS.
             a1 = self.nqc_coeffs[(2, 2)]["a1"]  # the only nonzero NQC coefficient
+
+            # Step 6: compute the modes in the inspiral (before the NQC is applied:
+            # the check below needs their bare amplitude)
+            hlms_low = compute_hlms_new(dynamics_low[:, 1:], self.eob_pars)
+
             if a1 > 0.0:  # a1 <= 0 cannot amplify
                 dynamics_all = np.vstack((dynamics_low, dynamics_fine))
                 q1_all = (  # q1 along the whole inspiral
@@ -1100,12 +1107,36 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
                 q1_max = np.max(q1_all[dynamics_all[:, 0] <= t_attach])  # up to t_a
                 if 1.0 + a1 * q1_max > NQC_MAX_AMPLITUDE_FACTOR:  # largest NQC factor
                     self.nqc_coeffs[(2, 2)]["a1"] = 0.0  # NQC off everywhere
+                else:
+                    # Below that factor a1 can still turn an earlier excursion of q1
+                    # into a hump before the merger: a double peak of the (2,2)
+                    # amplitude. Lower a1 until the corrected amplitude A (1 + a1 q1)
+                    # nowhere falls below an earlier value by more than NQC_MAX_DIP
+                    # of its value at the attachment, up to NQC_DIP_MARGIN before the
+                    # attachment (the merger model reshapes the last stretch).
+                    amp_all = np.concatenate(
+                        (np.abs(hlms_low[(2, 2)]), np.abs(hlms_fine[(2, 2)]))
+                    )
+                    n_low = len(dynamics_low)
+                    amp_a = np.interp(t_attach, t_fine, amp_all[n_low:])
+                    q1_a = np.interp(t_attach, t_fine, q1_all[n_low:])
+                    early = dynamics_all[:, 0] <= t_attach - NQC_DIP_MARGIN
+                    amp_early = amp_all[early]
+                    nqc_early = amp_early * q1_all[early]
+
+                    def excess_dip(a: float) -> float:
+                        """Largest fall below an earlier value, relative to the
+                        amplitude at the attachment, minus the tolerance."""
+                        corrected = amp_early + a * nqc_early
+                        fall = np.maximum.accumulate(corrected) - corrected
+                        dip = np.max(fall, initial=0.0)
+                        return dip / (amp_a * (1.0 + a * q1_a)) - NQC_MAX_DIP
+
+                    if excess_dip(a1) > 0.0 and excess_dip(0.0) < 0.0:
+                        self.nqc_coeffs[(2, 2)]["a1"] = brentq(excess_dip, 0.0, a1)
 
             # Apply NQC corrections to high sampling modes
             apply_nqc_corrections(hlms_fine, self.nqc_coeffs, polar_dynamics_fine)
-
-            # Step 6: compute the modes in the inspiral
-            hlms_low = compute_hlms_new(dynamics_low[:, 1:], self.eob_pars)
 
             # Apply the NQC corrections to inspiral modes
             omega_orb_low = dynamics_low[:, -2]
