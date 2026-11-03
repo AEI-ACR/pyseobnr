@@ -62,12 +62,61 @@ def concatenate_modes(hlms_1: dict[Any, Any], hlms_2: dict[Any, Any]) -> dict[An
     return hlms
 
 
+def unwrap_mode_phase(
+    mode: np.ndarray, m: int, phi_orb: np.ndarray | None = None
+) -> np.ndarray:
+    """Unwrapped phase of a mode, using its leading-order carrier.
+
+    ``np.unwrap`` assumes that the phase changes by less than pi between two
+    samples, which fails once ``m * omega_orb * dt > pi``: it then loses
+    2 pi per sample. The mode without its carrier, ``mode * exp(i m phi_orb)``,
+    varies slowly, and its unwrapped phase plus the carrier phase gives the
+    number of turns of each sample.
+
+    Args:
+        mode (np.ndarray): Complex mode on the grid of ``phi_orb``
+        m (int): Azimuthal number of the mode
+        phi_orb (np.ndarray, optional): Orbital phase on the same grid. If
+            ``None``, falls back to ``np.unwrap``.
+
+    Returns:
+        np.ndarray: ``np.angle(mode) + 2 pi k``, with ``k`` integers and
+        ``k[0] = 0`` (as ``np.unwrap``)
+    """
+    phase = np.angle(mode)
+    if phi_orb is None:
+        return np.unwrap(phase)
+
+    # Unwrapped phase of the mode with its carrier exp(-i m phi_orb) removed,
+    # plus the carrier
+    phase_carrier = np.unwrap(np.angle(mode * np.exp(1j * m * phi_orb))) - m * phi_orb
+    turns = np.round((phase_carrier - phase) / (2 * np.pi))
+    return phase + 2 * np.pi * (turns - turns[0])
+
+
+def orbital_phase_interpolant(t_old: np.ndarray, phi_orb: np.ndarray) -> spline.cspline:
+    """Interpolant of the orbital phase, the carrier of the modes in
+    :py:func:`interpolate_modes_fast`.
+
+    Args:
+        t_old (np.ndarray): Original unequally spaced time array
+        phi_orb (np.ndarray): Orbital phase on ``t_old``
+
+    Returns:
+        spline.cspline: the interpolant, evaluated with ``eval_e_vector``
+    """
+    intrp_orb = spline.cspline(len(t_old))
+    intrp_orb.init(t_old, phi_orb)
+    return intrp_orb
+
+
 def interpolate_modes_fast(
     t_old: np.ndarray,
     t_new: np.ndarray,
     modes_dict: dict[tuple[int, int], Any],
     phi_orb: np.ndarray,
     m_max: int = 5,
+    intrp_orb: spline.cspline | None = None,
 ) -> dict[tuple[int, int], Any]:
     """Construct inertial frame modes on a new regularly
     spaced time grid.
@@ -84,6 +133,9 @@ def interpolate_modes_fast(
         modes_dict (dict): Dictionary containing *complex* modes
         phi_orb (np.ndarray): Orbital phase
         m_max (int): Max m appearing in the modes
+        intrp_orb (spline.cspline, optional): Interpolant of ``phi_orb`` on
+            ``t_old`` (see :py:func:`orbital_phase_interpolant`), when the
+            caller needs the carrier as well. Built here if ``None``.
 
     Returns:
         dict: Dictionary of modes interpolated onto t_new
@@ -91,8 +143,8 @@ def interpolate_modes_fast(
     modes_intrp: dict[tuple[int, int], Any] = {}
 
     n = len(t_old)
-    intrp_orb = spline.cspline(n)
-    intrp_orb.init(t_old, phi_orb)
+    if intrp_orb is None:
+        intrp_orb = orbital_phase_interpolant(t_old, phi_orb)
     phi_orb_interp = intrp_orb.eval_e_vector(t_new)
     tmp_store = np.zeros(len(phi_orb_interp), dtype=np.complex128)
     intrp_re = spline.cspline(n)
@@ -400,255 +452,15 @@ def compute_IMR_modes(
     return t_IMR, hIMR
 
 
-def compute_tidal_tapering_v4T(
-    t,
-    hlms,
-    t_for_compute,
-    hlms_for_compute,
-    m1,
-    m2,
-    chi1,
-    chi2,
-    t_attach,
-    f_nyquist,
-    lmax_nyquist,
-    mixed_modes=[(3, 2), (4, 3)],
-    final_state=None,
-    qnm_rotation=0.0,
-):
-    """This computes the IMR modes given the inspiral modes and the
-    attachment time.
-
-    Args:
-        t (np.ndarray): The interpolated time array of the inspiral modes
-        hlms (np.ndarray): Dictionary containing the inspiral modes
-        t_for_compute (np.ndarray): The fine dynamics time array
-        hlms_for_compute (np.ndarray): The waveform modes on the fine dynamics
-        m_1 (float): Mass of primary
-        m_2 (float): Mass of secondary
-        chi_1 (float): z-component of the primary dimensionless spin
-        chi_2 (float): z-component of the secondary dimensionless spin
-        t_attach (float): Attachment time
-        f_nyquist (float): Nyquist frequency, needed for checking that RD frequency is resolved
-        lmax_nyquist (int): Determines for which modes the nyquist test is applied for
-        mixed_modes (List): List of mixed modes to consider. Defaults to [(3,2),(4,3)]
-        final_state (List): Final mass and spin of the remnant. Default to None. If None,
-                            compute internally.
-        qnm_rotation (float): Factor rotating the QNM mode frequency in the co-precessing frame
-            (Eq. 33 of Hamilton et al.)
-
-    Returns:
-        dict: Dictionary containing the waveform modes
-    """
-
-    # We want to attach the ringdown always at the same time,
-    # regardless of the sampling rate, i.e. all the functions
-    # are evaluated at the true attachment time, not just the
-    # closest grid point, as was done in v4.
-    # This requires one to be somewhat careful in the construction
-
-    # For the tapering we have three distinct regions. We define t_a the
-    # attachment time and tau the damping time of our tapering
-    # [t[0], t_taper = t_a - 15*tau): Here we just use the interpolated
-    # inspiral modes
-    # [t_taper = t_a - 15*tau, t_freq = t_a - 12M):
-    # Here we have to also take the windowing function on the amplitude into
-    # account but use the phase of the inspiral waveform
-    # [t_freq = t_a - 12M, t_a):
-    # Here we are still windowing the amplitude of the inspiral mode, and use
-    # the prescription for the frequency evolution
-    # [t_a, t[-1]]:
-    # Here we extend the amplitude linearly and window it, and use our
-    # prescription for the phase evolution
-
-    # Dictionary that will hold the final modes, which are constructed from the
-    # *interpolated* inspiral modes hlms
-    hIMR = {}
-
-    ell, m = 2, 2
-
-    # The time spacing. This assumes that we have already
-    # interpolated the modes to equal spacing
-    dt = np.diff(t)[0]
-    # N = int(10 / dt) + 1
-
-    # Take out all of the relevant quantities needed for the
-    # construction of the tapering from the *fine* (2,2) mode, as it has
-    # higher resolution
-    mode22_for_compute = hlms_for_compute[(2, 2)]
-    N_interp = 5
-
-    amp_for_compute = np.abs(mode22_for_compute)
-    phase_for_compute = np.unwrap(np.angle(mode22_for_compute))
-
-    # Sometimes, the application of NQCs can introduce amplitude or frequency
-    # peaks. If this happens, we just cut the waveform to discard them
-    idx_amp_peak = np.argmin(-amp_for_compute)
-    idx_freq_peak = np.argmin(np.gradient(phase_for_compute))
-    idx_peak = np.min([idx_amp_peak, idx_freq_peak])
-
-    # First find the closest point on the time grid which is
-    # *before* the attachmnent time.
-    idx = np.argmin(np.abs(t - t_attach))
-    if t[idx] > t_attach:
-        idx -= 1
-        t_attach = t[idx]
-
-    # Acount for the fact that the peak happens possibly before the grid point
-    if t_for_compute[idx_peak] < t[idx] - dt:
-        t_attach = t_for_compute[idx_peak]
-
-        idx = np.argmin(np.abs(t - t_attach))
-        if t[idx] > t_attach:
-            idx -= 1
-            t_attach = t[idx]
-
-    # Get the relevant times for the (2,2) mode
-    t_a = 1 * t_attach
-
-    idx_interp = np.argmin(np.abs(t_for_compute - t_a))
-    idx_interp_freq = np.argmin(np.abs(t_for_compute - t_a + 12))
-
-    left = np.max((0, idx_interp - N_interp))
-    right = np.min((idx_interp + N_interp, len(t_for_compute)))
-
-    left_phase = np.max((0, idx_interp_freq - N_interp))
-
-    intrp_amp = InterpolatedUnivariateSpline(
-        t_for_compute[left:right], amp_for_compute[left:right]
-    )
-    intrp_phase = InterpolatedUnivariateSpline(
-        t_for_compute[left_phase:right], phase_for_compute[left_phase:right]
-    )
-
-    # The necessary quantities for the (2,2) mode tapering
-    amp_max = intrp_amp(t_a)
-    damp_max = intrp_amp.derivative()(t_a)
-    phi_match = intrp_phase(t_a - 12)
-    omega_match = -intrp_phase.derivative()(t_a)
-    omega_freq = -intrp_phase.derivative()(t_a - 12)
-
-    # Computation of the asymptotically reached delta_omega and damping time
-    # tau
-    delta_omega = omega_match - omega_freq
-    tau = 0.5 * np.pi / np.abs(omega_match)
-
-    # Length of the tapering, which we set to 10 damping times,
-    # which roughly corresponds to a 1/(1+exp(10)) ~ 5e-5 amplitude decrease
-    damping_time = 15 * tau
-    # The length of the ringdown rounded to closest M
-    ringdown_time = int(15 * tau)
-
-    idx_freq = np.argmin(np.abs(t - t_a + 12))
-    if t[idx_freq] > t_a - 12 and idx_freq > 0:
-        idx_freq -= 1
-    idx_tapering = np.min([np.argmin(np.abs(t - t_a + 15 * damping_time)), idx_freq])
-    if t[idx_tapering] > t_a - 15 * damping_time and idx_tapering > 0:
-        idx_tapering -= 1
-
-    # Placeholder for the IMR modes. Note that by construction
-    # this is longer than is needed for the (5,5) mode, since idx_55<idx
-    h = np.zeros(idx + 1 + int(ringdown_time // dt) + 10, dtype=np.complex128)
-    t_IMR = np.arange(len(h)) * dt + t[0]
-
-    mode22 = hlms[(2, 2)][idx_tapering:]
-    amp = np.abs(mode22)
-    phase = np.unwrap(np.angle(mode22))
-
-    # The arrays used for the computation of the tapered amplitude and frequency
-    new_amp = np.zeros(
-        idx - idx_tapering + 1 + int(ringdown_time // dt) + 10, dtype=np.float64
-    )
-    new_phase = np.zeros(
-        idx - idx_tapering + 1 + int(ringdown_time // dt) + 10, dtype=np.float64
-    )
-
-    # Keep the original phase up till t_a - 12M
-    new_phase[: idx_freq - idx_tapering] = phase[: idx_freq - idx_tapering]
-
-    # print(idx,idx_tapering,t_a,t[-1],idx_freq,damping_time,t - t_a + 15*damping_time)
-    # Keep the original amplitude times the windowing function up to the end
-    new_amp[: idx - idx_tapering] = (
-        amp[: idx - idx_tapering]
-        * 1.0
-        / (1 + np.exp((t_IMR[idx_tapering:idx] - t_a - 15) / tau))
-    )
-
-    # Transition the phase smoothly with the frequeny reaching it's asymptotal value
-    t_freq = t_IMR[idx_freq:]
-    new_phase[idx_freq - idx_tapering :] = (
-        phi_match
-        - omega_match * (t_freq - t_a + 12)
-        - 12 * delta_omega * (np.exp(-(t_freq - t_a + 12) / 12) - 1)
-    )
-
-    # Taper the amplitude by linear extension of the amplitude
-    t_tapering = t_IMR[idx:]
-    new_amp[idx - idx_tapering :] = (
-        (amp_max + damp_max * (t_tapering - t_a))
-        * 1.0
-        / (1 + np.exp((t_tapering - t_a - 15) / tau))
-    )
-
-    # Construct the array on which the ringdown signal is computed
-    # Note: since we are attaching at the *actual* attachment point
-    # which will fall *between* grid points we need to add an offset
-    # to the ringdown time-series so that ansatze in the ringdown is
-    # correctly evaluated.
-
-    # t_ringdown = np.arange(0, ringdown_time, dt) + (t_match + dt - t_attach)
-
-    # for ell_m, mode in hlms_for_compute.items():
-    # t_a = 1 * t_attach
-    # idx_end = idx
-    # ell, m = ell_m
-
-    # amp = np.abs(mode)
-    # phase = np.unwrap(np.angle(mode))
-
-    # idx_interp = np.argmin(np.abs(t_for_compute - t_a))
-    # left = np.max((0, idx_interp - N_interp))
-    # right = np.min((idx_interp + N_interp, len(t_for_compute)))
-
-    # intrp_amp = InterpolatedUnivariateSpline(
-    #     t_for_compute[left:right], amp[left:right]
-    # )
-    # intrp_phase = InterpolatedUnivariateSpline(
-    #     t_for_compute[left:right], phase[left:right]
-    # )
-    # amp_max = intrp_amp(t_a)
-    # damp_max = intrp_amp.derivative()(t_a)
-    # phi_match = intrp_phase(t_a)
-    # omega_max = intrp_phase.derivative()(t_a)
-
-    # Construct the full IMR waveform
-    hIMR[(ell, m)] = 1 * h
-    hIMR[(ell, m)][:idx_tapering] = hlms[(ell, m)][:idx_tapering]
-    hIMR[(ell, m)][idx_tapering::] = new_amp * (
-        np.cos(new_phase) + 1j * np.sin(new_phase)
-    )
-
-    # idx_end = idx
-
-    # t_IMR = np.arange(len(hIMR[(2, 2)])) * dt
-    peak = np.argmax(np.abs(hIMR[(2, 2)]))
-    t_IMR -= t_IMR[peak]
-    return t_IMR, hIMR
-
-
 def compute_tidal_tapering_v5T(
     t,
     hlms,
     t_for_compute,
     hlms_for_compute,
-    m1,
-    m2,
-    chi1,
-    chi2,
-    kappaT,
     t_attach,
     fits_dict,
     tau_phase_factor,
+    phi_orb_interp=None,
 ):
     """This computes the IMR modes given the inspiral modes and the attachment
     time, using the tidal (v5THM) tapering of the merger-ringdown.
@@ -658,17 +470,18 @@ def compute_tidal_tapering_v5T(
         hlms (dict): Dictionary containing the interpolated inspiral modes
         t_for_compute (np.ndarray): The fine dynamics time array
         hlms_for_compute (dict): The waveform modes on the fine dynamics
-        m1 (float): Mass of primary (M=1 units)
-        m2 (float): Mass of secondary (M=1 units)
-        chi1 (float): z-component of the primary dimensionless spin
-        chi2 (float): z-component of the secondary dimensionless spin
-        kappaT (float): Dimensionless tidal coupling parameter kappa^T_2, used to
-            interpolate the merger model between the BNS and BBH limits
         t_attach (float): Attachment time
         fits_dict (dict): Dictionary of fitted merger quantities (amplitudes,
             frequencies, ...) used to model the post-attachment modes
         tau_phase_factor (float): Factor multiplying the damping time tau used in
             the phase tapering of the post-attachment region
+        phi_orb_interp (Callable, optional): Evaluates the orbital phase at
+            given times (the ``eval_e_vector`` of
+            :py:func:`orbital_phase_interpolant`), used as the carrier when
+            unwrapping the phase of the interpolated inspiral modes (see
+            :py:func:`unwrap_mode_phase`). It is evaluated only on the samples
+            from the start of the tapering. If ``None``, ``np.unwrap`` is used,
+            which loses 2 pi per sample when ``m * omega_orb * dt > pi``
 
     Returns:
         tuple(np.ndarray, dict): the IMR time array and the dictionary of IMR
@@ -699,7 +512,7 @@ def compute_tidal_tapering_v5T(
 
     # The time spacing. This assumes that we have already
     # interpolated the modes to equal spacing
-    dt = np.diff(t)[0]
+    dt = t[1] - t[0]
 
     # Take out all of the relevant quantities needed for the
     # construction of the tapering from the *fine* (2,2) mode, as it has
@@ -719,8 +532,6 @@ def compute_tidal_tapering_v5T(
         idx -= 1
 
     # t_match is the last grid time before t_a
-    t_match = t[idx]
-
     # Get the relevant times for the (2,2) mode
     t_a = t_attach
 
@@ -737,7 +548,6 @@ def compute_tidal_tapering_v5T(
             if t[idx] > t_attach:
                 idx -= 1
             # t_match is the last grid time before t_a
-            t_match = t[idx]
             t_a = t_attach
 
     left = np.max((0, idx_interp - N_interp))
@@ -761,9 +571,6 @@ def compute_tidal_tapering_v5T(
     # also recover the IV fits to be reached
     omega_IV = fits_dict["omega"]
     if omega_IV <= omega_match:
-        # print(
-        #     "Waveform that has higher omega than IVs at matching time. Skipping boost in tapering."
-        # )
         omega_IV = omega_match
     omega_asymp = 1.3 * omega_IV
 
@@ -782,7 +589,7 @@ def compute_tidal_tapering_v5T(
 
     # For the frequency boost:
     B_omega = omega_IV / omega_match - 1.0
-    delta_omega = omega_asymp - omega_IV
+    # delta_omega = omega_asymp - omega_IV
     tau_phase = tau_phase_factor * tau
 
     # For the amplitude boost:
@@ -801,13 +608,10 @@ def compute_tidal_tapering_v5T(
     # The length of the ringdown rounded to closest M
     ringdown_time = int(15 * tau)
 
-    # The time where we begin the boosts
-    idx_tapering = np.max([np.argmin(np.abs(t - t_a + 15 * damping_time)), 0])
-    if t[idx_tapering] > t_a - 15 * damping_time and idx_tapering > 0:
-        idx_tapering -= 1
+    # The time where we begin the boosts: the last sample of t at or before
+    # t_a - 15 damping times (0 if there is none)
+    idx_tapering = max(np.searchsorted(t, t_a - 15 * damping_time, side="right") - 1, 0)
 
-    # Placeholder for the IMR modes
-    h = np.zeros(idx + 1 + int(ringdown_time // dt) + 10, dtype=np.complex128)
     # t_IMR is going to be our final time array
     t_IMR = np.arange(idx + 1 + int(ringdown_time // dt) + 10) * dt + t[0]
 
@@ -820,9 +624,13 @@ def compute_tidal_tapering_v5T(
     )
 
     # Extract the coarse waveform from the actual grid we will use
+    # The orbital phase, carrier of the interpolated modes, from the start of
+    # the tapering
+    phi_orb = None if phi_orb_interp is None else phi_orb_interp(t[idx_tapering:])
+
     mode22 = hlms[(2, 2)][idx_tapering:]
     amp = np.abs(mode22)
-    phase = np.unwrap(np.angle(mode22))
+    phase = unwrap_mode_phase(mode22, 2, phi_orb)
 
     # Helpful redefined time for boosts and windowing
     t_shift = t_IMR - t_a
@@ -948,9 +756,6 @@ def compute_tidal_tapering_v5T(
             - phase_integrated
             + phase_boost
         )
-        # if A < 0:
-        #     print('Weird waveform that has higher omega than IVs at matching time. Will try to remedy.')
-        #     new_phase[:idx - idx_tapering + 1] = phase[:idx - idx_tapering + 1]
 
         # Compute the boosted phase and frequency *at the time t_a*, where the
         # transition below starts: the value and the first two derivatives of
@@ -995,7 +800,6 @@ def compute_tidal_tapering_v5T(
     # [t_match, t_IMR[-1]]:
     # Transition the phase smoothly with the frequeny reaching it's asymptotal value,
     # from t_a itself (every sample after t_match is after t_a)
-
     t_freq = t_IMR[idx + 1 :] - t_a
     new_phase[idx - idx_tapering + 1 :] = (
         phi_a
@@ -1012,11 +816,13 @@ def compute_tidal_tapering_v5T(
         / (1 + np.exp((t_tapering - t_a) / tau_window))
     )
 
-    # Construct the full IMR waveform
-    hIMR[(ell, m)] = 1 * h
-    hIMR[(ell, m)][:idx_tapering] = hlms[(ell, m)][:idx_tapering]
-    hIMR[(ell, m)][idx_tapering::] = new_amp * (
-        np.cos(new_phase) + 1j * np.sin(new_phase)
+    # Construct the full IMR waveform: the inspiral before the tapering, then the
+    # tapered modes
+    hIMR[(ell, m)] = np.concatenate(
+        (
+            hlms[(ell, m)][:idx_tapering],
+            new_amp * (np.cos(new_phase) + 1j * np.sin(new_phase)),
+        )
     )
 
     for ell_m, mode in hlms_for_compute.items():
@@ -1029,7 +835,7 @@ def compute_tidal_tapering_v5T(
 
             mode_tapering = hlms[ell_m][idx_tapering:]
             amp = np.abs(mode_tapering)
-            phase = np.unwrap(np.angle(mode_tapering))
+            phase = unwrap_mode_phase(mode_tapering, m, phi_orb)
 
             idx_interp_freq = np.argmin(np.abs(t_for_compute - t_a + 12))
 
@@ -1049,14 +855,23 @@ def compute_tidal_tapering_v5T(
             phi_match = intrp_phase(t_a - 12)
             omega_match = -intrp_phase.derivative()(t_a)
             omega_freq = -intrp_phase.derivative()(t_a - 12)
+            domega_freq = -intrp_phase.derivative(2)(t_a - 12)
 
             # Computation of the asymptotically reached delta_omega and damping time
             # tau
             delta_omega = omega_match - omega_freq
 
-            idx_freq = np.argmin(np.abs(t - t_a + 12))
-            if t[idx_freq] > t_a - 12 and idx_freq > 0:
-                idx_freq -= 1
+            # Frequency tapering: the damping time for which the second derivative
+            # of the phase is continuous at t_a - 12M, as for the (2,2) mode. If
+            # delta_omega and domega_freq do not have the same sign (or vanish,
+            # as the odd-m modes of equal-mass systems) no positive damping time
+            # exists, and we keep 12M (continuous first derivative only)
+            tau_freq = 12.0
+            if delta_omega * domega_freq > 0:
+                tau_freq = delta_omega / domega_freq
+
+            # the last sample of t at or before t_a - 12M (0 if there is none)
+            idx_freq = max(np.searchsorted(t, t_a - 12, side="right") - 1, 0)
 
             # The arrays used for the computation of the tapered amplitude and frequency
             new_amp = np.zeros(
@@ -1086,7 +901,7 @@ def compute_tidal_tapering_v5T(
             new_phase[idx_freq - idx_tapering + 1 :] = (
                 phi_match
                 - omega_match * (t_freq - t_a + 12)
-                - 12 * delta_omega * (np.exp(-(t_freq - t_a + 12) / 12) - 1)
+                - tau_freq * delta_omega * (np.exp(-(t_freq - t_a + 12) / tau_freq) - 1)
             )
 
             # After t_match, i.e. strictly after t_a, continue the amplitude along
@@ -1098,136 +913,16 @@ def compute_tidal_tapering_v5T(
                 / (1 + np.exp((t_tapering - t_a - 15) / tau))
             )
 
-            # Construct the full IMR waveform
-            hIMR[(ell, m)] = 1 * h
-            hIMR[(ell, m)][:idx_tapering] = hlms[(ell, m)][:idx_tapering]
-            hIMR[(ell, m)][idx_tapering::] = new_amp * (
-                np.cos(new_phase) + 1j * np.sin(new_phase)
+            # Construct the full IMR waveform: the inspiral before the tapering,
+            # then the tapered modes
+            hIMR[(ell, m)] = np.concatenate(
+                (
+                    hlms[(ell, m)][:idx_tapering],
+                    new_amp * (np.cos(new_phase) + 1j * np.sin(new_phase)),
+                )
             )
 
-    # peak = np.argmax(np.abs(hIMR[(2, 2)]))
-
     t_IMR -= t_attach
-    # t_IMR -= t_IMR[peak]
-    return t_IMR, hIMR
-
-
-def compute_non_tapered(
-    t: np.ndarray,
-    hlms: dict[tuple[int, int], np.ndarray],
-    t_for_compute: np.ndarray,
-    hlms_for_compute: dict[tuple[int, int], np.ndarray],
-    m1: float,
-    m2: float,
-    chi1: float,
-    chi2: float,
-    kappaT,
-    t_attach: float,
-    f_nyquist: float,
-    lmax_nyquist: int,
-):
-    """This computes the IMR modes given the inspiral modes and the
-    attachment time.
-
-    Args:
-        t: The interpolated time array of the inspiral modes
-        hlms: Dictionary containing the inspiral modes
-        t_for_compute: The fine dynamics time array
-        hlms_for_compute (np.ndarray): The waveform modes on the fine dynamics
-        m1: Mass of primary
-        m2: Mass of secondary
-        chi1: z-component of the primary dimensionless spin
-        chi2: z-component of the secondary dimensionless spin
-        t_attach: Attachment time
-        f_nyquist: Nyquist frequency, needed for checking that RD frequency is resolved
-        lmax_nyquist: Determines for which modes the nyquist test is applied for
-
-    Returns:
-        dict: Dictionary containing the waveform modes
-    """
-
-    # We want to attach the ringdown always at the same time,
-    # regardless of the sampling rate, i.e. all the functions
-    # are evaluated at the true attachment time, not just the
-    # closest grid point, as was done in v4.
-    # This requires one to be somewhat careful in the construction
-
-    # Dictionary that will hold the final modes
-    hIMR = {}
-
-    # First find the closest point on the time grid which is
-    # *before* the attachmnent time. We do this twice,
-    # because for the (5,5) mode the attachment time is
-    # different from other modes
-
-    not_last_point = True
-
-    ell = 2
-    m = 2
-
-    # First find the closest point on the time grid which is
-    # *before* the attachmnent time.
-    idx = np.argmin(np.abs(t - t_attach))
-    if t[idx] > t_attach:
-        idx -= 1
-
-    if t_attach > t[-1]:
-        not_last_point = False
-
-    if not_last_point:
-        mode22_for_compute = hlms_for_compute[(2, 2)]
-        N_interp = 5
-
-        amp_for_compute = np.abs(mode22_for_compute)
-        phase_for_compute = np.unwrap(np.angle(mode22_for_compute))
-
-        # Get the relevant times for the (2,2) mode
-        t_a = 1 * t_attach
-
-        idx_interp = np.argmin(np.abs(t_for_compute - t_a))
-
-        left = np.max((0, idx_interp - N_interp))
-        right = np.min((idx_interp + N_interp, len(t_for_compute)))
-
-        intrp_amp = InterpolatedUnivariateSpline(
-            t_for_compute[left:right], amp_for_compute[left:right]
-        )
-        intrp_phase = InterpolatedUnivariateSpline(
-            t_for_compute[left:right], phase_for_compute[left:right]
-        )
-
-        # The necessary quantities for the (2,2) mode tapering
-        amp_max = intrp_amp(t_a)
-        phi_match = intrp_phase(t_a)
-
-        # Time at the grid-point just before the attacment point
-        # t_match = t[idx]
-
-        # The time spacing. This assumes that we have already
-        # interpolated the modes to equal spacing
-        dt = np.diff(t)[0]
-
-        # Placeholder for the IMR modes. Note that by construction
-        # this is longer than is needed for the (5,5) mode, since idx_55<idx
-        h = np.zeros(idx + 2, dtype=np.complex128)
-
-        # Construct the full IMR waveform
-        hIMR[(ell, m)] = 1 * h
-        hIMR[(ell, m)][: idx + 1] = hlms[(ell, m)][: idx + 1]
-        hIMR[(ell, m)][idx + 1] = amp_max * (np.cos(phi_match) + 1j * np.sin(phi_match))
-        t_IMR = np.arange(len(hIMR[(2, 2)])) * dt
-        t_IMR[-1] = t_a
-
-    else:
-        dt = np.diff(t)[0]
-
-        h = np.zeros(idx + 1, dtype=np.complex128)
-        hIMR[(ell, m)] = 1 * h
-        hIMR[(ell, m)] = hlms[(ell, m)][: idx + 1]
-        t_IMR = np.arange(len(hIMR[(2, 2)])) * dt
-
-    peak = np.argmax(np.abs(hIMR[(2, 2)]))
-    t_IMR -= t_IMR[peak]
     return t_IMR, hIMR
 
 

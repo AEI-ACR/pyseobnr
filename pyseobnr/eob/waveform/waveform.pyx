@@ -256,6 +256,11 @@ cpdef double complex calculate_multipole_prefix(double m1, double m2, int l, int
             c = -0.5
         elif l == 5:
             c = -0.5
+        elif l < 8:
+            # l = 6 and 7 have the same value
+            c = -3/16
+        elif l < 9:
+            c = -1/16
         else:
             c = 0.0
 
@@ -1332,30 +1337,28 @@ cpdef void compute_rho_coeffs(
             f_coeffs[3, 3][12] = (
                 21.*mut2m
             )
+            # 5207/1232
             f_coeffs[3, 3][14] = (
-                4.22646103896*mut2m + 60.*mut3m
+                4.2264610389610393071*mut2m + 60.*mut3m
             )
 
         # (3,2) mode
         rho_coeffs[3, 2][4] += (
-            (-0.333333333333333*CES2A*dm*(-1. + nu))/m1Plus3nu2
-            + (1.*CES2A*dm*(-1. + nu)*nu)/m1Plus3nu2
-            + (0.333333333333333*CES2S*(1. - 3.*nu + 6.*nu**2))/m1Plus3nu2
-            - (1.*CES2S*nu*(1. - 3.*nu + 6.*nu2))/m1Plus3nu2
+            (CES2A*dm*(1. - nu) + CES2S*(1. - 3.*nu + 6.*nu2))
+            /(3.*(1. - 3.*nu))
         )
         rho_coeffs[3, 2][5] += (
-            (0.888888888888889*CES2A*chiS*dm*(-1. + nu)*nu)/m1Plus3nu2
-            - (0.888888888888889*CES2S*chiS*nu*(1. - 3.*nu + 6.*nu2))/m1Plus3nu2
+            (8./9.)*chiS*nu*(CES2A*dm*(-1. + nu) - CES2S*(1. - 3.*nu + 6.*nu2))
+            /m1Plus3nu2
         )
         rho_coeffs[3, 2][10] = (
             (4.*dm*m1Plus3nu*mut2m
              + mut2p*(8. - 36.*nu + 36.*nu2))/m1Plus3nu2
         )
         rho_coeffs[3, 2][12] = (
-            (dm*mut2m*(8.6148148148148 - 38.796296296296*nu
-             + 41.018518518519*nu2)
-             + mut2p*(3.9481481481481 - 13.4851851851852*nu
-             + 23.7962962962963*nu2 - 63.111111111111*nu3))/m1Plus3nu2
+            (dm*mut2m*(2326. - 10475.*nu + 11075.*nu2)
+             + mut2p*(1066. - 3641.*nu + 6425.*nu2 - 17040.*nu3))
+            /(270.*m1Plus3nu2)
         )
 
         # (3,1) mode
@@ -1379,12 +1382,18 @@ cpdef void compute_rho_coeffs(
                 (-1.*mut2m)/dm + 2.*mut2p
                 - (64.*mut2m*nu)/dm - 65.*mut2p*nu
             )
+            # 78.203463203463201125 = f'{18065.0/231.0:.20g}'
+            # 148.xx = 45659/308
+            # 54.xx = 597/11
+            # 13.xx = 1039/77
+            # 357.xx = 330343/924
+            # 400.xx = 4408/11
             f_coeffs[3, 1][14] = (
                 (15.*mut3m + dm*mut3p*(15. + 120.*nu)
-                 + dm*mut2p*nu*(78.2034632035 - 148.2435064935*nu
-                                + 54.27272727273*nu2)
-                 + mut2m*nu*(-13.49350649351 - 357.5140692641*nu
-                             + 400.7272727273*nu2))/(dm*nu)
+                 + dm*mut2p*nu*(78.203463203463201125 - 148.24350649350648723*nu
+                                + 54.272727272727273373*nu2)
+                 + mut2m*nu*(-13.493506493506494337 - 357.51406926406929188*nu
+                             + 400.72727272727274794*nu2))/(dm*nu)
             )
         else:
             f_coeffs[3, 1][4] = (
@@ -1399,8 +1408,9 @@ cpdef void compute_rho_coeffs(
             f_coeffs[3, 1][12] = (
                 -17.*mut2m
             )
+            # −287647/3696
             f_coeffs[3, 1][14] = (
-                -77.8265692641*mut2m + 60.*mut3m
+                -77.826569264069263454*mut2m + 60.*mut3m
             )
 
         # (4,4) mode
@@ -1414,13 +1424,13 @@ cpdef void compute_rho_coeffs(
         rho_coeffs[4, 4][12] = (
             (15.09090909090909 - 67.73181818181818*nu
              + 72.07159090909091*nu2)*dm*mut2m/m1Plus3nu2
-            - (0.85 + 26.5*nu - 63.58977272727273*nu2
+            + (-0.85 + 26.5*nu - 63.58977272727273*nu2
                - 38.86363636363636*nu3)*mut2p/m1Plus3nu2
         )
 
         # (4,3) mode
         if dm2:
-            f_coeffs[4, 3][4] = (
+            f_coeffs[4, 3][4] += (
                 -1.5*CES2S*(-1. + 2.*nu)
                 - (1.5*CES2A*(1. - 6.*nu + 4.*nu**2))/(
                     dm*(-1. + 2.*nu))
@@ -1435,14 +1445,15 @@ cpdef void compute_rho_coeffs(
                  )/(dm*(-0.5 + 1.*nu))
             )
         else:
-            f_coeffs[4, 3][4] = (
+            f_coeffs[4, 3][4] += (
                 -0.75*CES2A
             )
             f_coeffs[4, 3][10] = (
                 -22.5*mut2m
             )
+            # 10137/176
             f_coeffs[4, 3][12] = (
-                57.5965909091*mut2m
+                57.596590909090906507*mut2m
             )
 
         # (4,2) mode
@@ -1486,7 +1497,7 @@ cpdef void compute_rho_coeffs(
                 -22.5*mut2m
             )
             f_coeffs[4, 1][12] = (
-                39.7329545455*mut2m
+                39.732954545454546746*mut2m
             )
 
         # (5,5) mode
@@ -1513,7 +1524,7 @@ cpdef void compute_rho_coeffs(
                 -30.*mut2m
             )
             f_coeffs[5, 5][12] = (
-                96.211538462*mut2m
+                96.211538461538467004*mut2m
             )
 
         # (5,4) mode
@@ -1547,8 +1558,9 @@ cpdef void compute_rho_coeffs(
             f_coeffs[5, 3][10] = (
                 -30.*mut2m
             )
+            # 2787/52
             f_coeffs[5, 3][12] = (
-                53.5961538462*mut2m
+                53.5961538461538467*mut2m
             )
 
         # (5,2) mode
@@ -1582,8 +1594,9 @@ cpdef void compute_rho_coeffs(
             f_coeffs[5, 1][10] = (
                 -30.*mut2m
             )
+            # 1679/52
             f_coeffs[5, 1][12] = (
-                32.2884615385*mut2m
+                32.288461538461540101*mut2m
             )
 
         # l = 6 modes
@@ -1631,6 +1644,22 @@ cpdef void compute_rho_coeffs(
             f_coeffs[6, 1][10] = (
                 -35.*mut2m
             )
+
+        # l = 7 modes: the odd-m modes have the same v^10 tidal term,
+        # the even-m modes have no matter term at this order
+        if dm2:
+            f_coeffs[7, 7][10] = (
+                21.*(-3.*mut2m*(1. - 4.*nu + 2.*nu2)
+                     + dm*mut2p*(5. - 14.*nu + 6.*nu2))
+                /(dm*(1. - nu)*(1. - 3.*nu))
+            )
+        else:
+            f_coeffs[7, 7][10] = (
+                -42.*mut2m
+            )
+        f_coeffs[7, 5][10] = f_coeffs[7, 7][10]
+        f_coeffs[7, 3][10] = f_coeffs[7, 7][10]
+        f_coeffs[7, 1][10] = f_coeffs[7, 7][10]
 
 
 @cython.cpow(True)
