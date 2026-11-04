@@ -312,10 +312,22 @@ def compute_dynamics_opt_tidal(
         t_peak = dyn_fine[-1, 0]
 
     if peak_pr:
+        # The peak of |p_r| is a zero of d(p_r)/dt of the splined p_r in the last
+        # 10 M. The derivative of the cubic spline is piecewise quadratic, so its
+        # zeros are exact (PPoly.roots), where the grid search of
+        # iterative_refinement returned a point of a 1e-3 M grid. Without a zero
+        # in the window (p_r flattening out without turning) the grid search is
+        # kept, as it also accepts a minimum of |d(p_r)/dt|.
         intrp = CubicSpline(dyn_fine[:, 0], dyn_fine[:, 3])
         left = dyn_fine[-1, 0] - 10
         right = dyn_fine[-1, 0]
-        t_peak = iterative_refinement(intrp.derivative(), [left, right], pr=True)
+        dpr_dt = intrp.derivative()
+        zeros = dpr_dt.roots(extrapolate=False)
+        zeros = np.sort(zeros[np.isfinite(zeros) & (zeros >= left) & (zeros <= right)])
+        if len(zeros) > 0:
+            t_peak = zeros[0]
+        else:
+            t_peak = iterative_refinement(dpr_dt, [left, right], pr=True)
 
     dyn_fine = interpolate_dynamics(
         dyn_fine[:, :-3], peak_omega=t_peak, step_back=step_back

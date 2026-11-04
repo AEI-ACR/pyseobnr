@@ -527,9 +527,7 @@ def compute_tidal_tapering_v5T(
     # First find the closest point on the time grid which is
     # *before* the attachment time.
     t_attach = min(t_for_compute[-1], t_attach)
-    idx = np.argmin(np.abs(t - t_attach))
-    if t[idx] > t_attach:
-        idx -= 1
+    idx = np.searchsorted(t, t_attach, side="right") - 1
 
     # t_match is the last grid time before t_a
     # Get the relevant times for the (2,2) mode
@@ -544,9 +542,7 @@ def compute_tidal_tapering_v5T(
         if idx_phase_peak < idx_interp:
             # print('Phase peak detected! Will correct t_a appropriately.')
             t_attach = t_for_compute[idx_phase_peak]
-            idx = np.argmin(np.abs(t - t_attach))
-            if t[idx] > t_attach:
-                idx -= 1
+            idx = np.searchsorted(t, t_attach, side="right") - 1
             # t_match is the last grid time before t_a
             t_a = t_attach
 

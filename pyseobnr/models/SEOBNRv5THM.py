@@ -9,7 +9,7 @@ import lal
 import numpy as np
 from pygsl_lite import spline
 from scipy.interpolate import CubicSpline
-from scipy.optimize import brentq, root
+from scipy.optimize import brentq
 
 from ..eob.dynamics.integrate_ode_tidal import compute_dynamics_opt_tidal
 from ..eob.dynamics.postadiabatic_C import Kerr_ISCO
@@ -34,7 +34,6 @@ from ..eob.utils.universal_relations import (
     UniversalRelationSpinShiftomega02VSlambda2Tidal,
     UniversalRelationSpinShiftomega03VSlambda2Tidal,
 )
-from ..eob.utils.waveform_ops import frame_inv_amp
 from ..eob.waveform.compute_hlms import (
     BNS_NQC_correction,
     apply_nqc_corrections,
@@ -53,6 +52,37 @@ from .model import Model
 from .SEOBNRv5Base import SEOBNRv5ModelBase
 
 logger = logging.getLogger(__name__)
+
+
+def _time_of_separation(
+    intrp_r: spline.cspline, t_fine: np.ndarray, r_fine: np.ndarray, r_target: float
+) -> float:
+    """Time at which the splined separation first crosses ``r_target``.
+
+    The crossing is bracketed by the two knots of ``r_fine`` around the first
+    sign change and solved on the spline (``intrp_r``, initialised on
+    ``t_fine``, ``r_fine``) with Brent's method: the exact crossing of the
+    interpolant, where the former scan of a 1e-3 M grid returned the nearest
+    grid point. Without a crossing in the fine dynamics (``r_target`` is reached
+    before or after them) the closest knot is returned, as the scan did.
+
+    Args:
+        intrp_r: GSL cubic spline of ``r_fine`` over ``t_fine``
+        t_fine (np.ndarray): times of the fine dynamics
+        r_fine (np.ndarray): separation on the fine dynamics
+        r_target (float): the separation to locate
+
+    Returns:
+        float: the time of the crossing
+    """
+    delta = r_fine - r_target
+    crossings = np.flatnonzero(np.sign(delta[:-1]) != np.sign(delta[1:]))
+    if len(crossings) == 0:
+        return t_fine[np.abs(delta).argmin()]
+    i = crossings[0]
+    return brentq(
+        lambda t: intrp_r.eval_e(t) - r_target, t_fine[i], t_fine[i + 1], xtol=1e-12
+    )
 
 
 class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
@@ -891,16 +921,26 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
                         "frequency in the inspiral!"
                     )
                     raise ValueError
+                # f_ref is first reached between the two dynamics samples around the
+                # first sign change of f_22 - f_ref; the spline is solved there with
+                # Brent's method (f_22 - f_ref, not its absolute value, is smooth)
                 intrp = CubicSpline(t_d, f_22)
-                guess = t_d[np.argmin(np.abs(f_22 - self.f_ref))]
-                res = root(lambda x: np.abs(intrp(x) - self.f_ref), guess)
-
-                t_correct = res.x
-                if not res.success:
+                delta_f = f_22 - self.f_ref
+                crossings = np.flatnonzero(
+                    np.sign(delta_f[:-1]) != np.sign(delta_f[1:])
+                )
+                if len(crossings) == 0:
                     logger.error(
                         "Failed to find the time corresponding to requested f_ref."
                     )
                     raise ValueError
+                i_ref = crossings[0]
+                t_correct = brentq(
+                    lambda x: intrp(x) - self.f_ref,
+                    t_d[i_ref],
+                    t_d[i_ref + 1],
+                    xtol=1e-12,
+                )
                 phase = dynamics[:, 2]
                 intrp_phase = CubicSpline(t_d, phase)
                 phase_shift = intrp_phase(t_correct)
@@ -929,6 +969,10 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
             )
 
             r_fine = dynamics_fine[:, 1]
+            # Spline of the separation, shared by the searches for 2 r_ISCO and,
+            # for small kappaT, r_ISCO
+            intrp_r = spline.cspline(len(t_fine))
+            intrp_r.init(t_fine, r_fine)
 
             if r_ISCO < r_fine[-1]:
                 # In some corners of parameter space r_ISCO can be *after*
@@ -938,15 +982,9 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
                 logger.debug("2 * Kerr ISCO after the last r in the dynamics")
             else:
                 # Find a time corresponding to r_ISCO
-                sp = 0.001
-                N = int((t_fine[-1] - t_fine[0]) / sp)  # noqa: N806
-                zoom = np.linspace(t_fine[0], t_fine[-1], N)
-                n = len(t_fine)
-                intrp_r = spline.cspline(n)
-                intrp_r.init(t_fine, r_fine)
-                r_zoomed_in = intrp_r.eval_e_vector(zoom)
-                idx = (np.abs(r_zoomed_in - r_ISCO)).argmin()
-                t_ISCO = zoom[idx]  # noqa: N806
+                t_ISCO = _time_of_separation(  # noqa: N806
+                    intrp_r, t_fine, r_fine, r_ISCO
+                )
 
             # We define the attachment with respect to t_ISCO
             self.t_ISCO = t_ISCO
@@ -969,8 +1007,6 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
 
                 r_ISCO_BBH = r_ISCO / 2  # noqa: N806
 
-                r_fine = dynamics_fine[:, 1]
-
                 if r_ISCO_BBH < r_fine[-1]:
                     # In some corners of parameter space r_ISCO can be *after*
                     # the end of the dynamics. In those cases just use the last
@@ -979,15 +1015,9 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
                     logger.debug("Kerr ISCO after the last r in the dynamics")
                 else:
                     # Find a time corresponding to r_ISCO
-                    sp = 0.001
-                    N = int((t_fine[-1] - t_fine[0]) / sp)  # noqa: N806
-                    zoom = np.linspace(t_fine[0], t_fine[-1], N)
-                    n = len(t_fine)
-                    intrp_r = spline.cspline(n)
-                    intrp_r.init(t_fine, r_fine)
-                    r_zoomed_in = intrp_r.eval_e_vector(zoom)
-                    idx = (np.abs(r_zoomed_in - r_ISCO_BBH)).argmin()
-                    t_ISCO_BBH = zoom[idx]  # noqa: N806
+                    t_ISCO_BBH = _time_of_separation(  # noqa: N806
+                        intrp_r, t_fine, r_fine, r_ISCO_BBH
+                    )
 
                 # We define the attachment with respect to t_ISCO
                 self.t_ISCO_BBH = t_ISCO_BBH
@@ -1182,9 +1212,6 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
 
                 self.t = t_full
                 self.waveform_modes = {}
-                # Shift the time so that the peak of the frame-invariant amplitude is at t=0
-                # TODO Marcus check the proper time shifting
-                amp_inv = frame_inv_amp(hlms_full, ell_max=self.max_ell_returned)
 
                 # Step 10: fill the final dictionary of modes
                 for key in self.return_modes:
