@@ -317,7 +317,9 @@ def EOBCalculateNQCCoefficients_freeattach_BNS(
     This is just like the SEOBNRv4HM function but allows nrDeltaT to be passed in, instead of
     internally calculated.
 
-    Also note that we are only fitting (a1, a2) in contrast to the BBH case.
+    Also note that only the amplitude coefficient a1 is fitted, in contrast to the
+    BBH case: a2, a3 and the frequency coefficients b1, b2 are returned as 0. The
+    phase and the frequency fits are not used.
 
     Args:
         amplitude (np.ndarray): amplitude of the relevant mode
@@ -341,22 +343,10 @@ def EOBCalculateNQCCoefficients_freeattach_BNS(
         Dict: dictionary containing the NQC coefficients
     """
 
-    coeffs = {}
-
-    eta = (m1 * m2) / ((m1 + m2) * (m1 + m2))
-    # Eq (3) in LIGO DCC document T1100433v2
-    rOmega = r * omega_orb
-    q1 = pr**2 / rOmega**2
-    q2 = q1 / r
-    q3 = q2 / r**4
-
-    # Eq (4) in LIGO DCC document T1100433v2
-    p1 = pr / rOmega
-    p2 = p1 * pr**2
-
+    # Eq (3) in LIGO DCC document T1100433v2, the only NQC function fitted here
+    q1 = (pr / (r * omega_orb)) ** 2
     # See below Eq(9)
     q1LM = q1 * amplitude
-    q2LM = q2 * amplitude
 
     # Compute the attachment time
     # This is given by Eq.(41) of https://dcc.ligo.org/DocDB/0186/T2300060/001/SEOBNRv5HM.pdf
@@ -368,44 +358,26 @@ def EOBCalculateNQCCoefficients_freeattach_BNS(
         # use the end of the dynamics
         nrTimePeak = time[-1]
 
-    # Compute amplitude NQCs (a1,a2) by solving Eq.(10) of T1100433v2
-    # Evaluate the Qs at the right time and build Q matrix (LHS)
+    # Compute the amplitude NQC a1 from the first row of Eq.(10) of T1100433v2
+    # with a2 = 0: a1 * q1LM(t_a) = nra - amp(t_a). Evaluate q1LM and the
+    # amplitude at the attachment from splines over a few points around it.
     idx = np.argmin(np.abs(time - nrTimePeak))
     N = 5
     left = np.max((0, idx - N))
     right = np.min((idx + N, len(time)))
 
     intrp_q1LM = InterpolatedUnivariateSpline(time[left:right], q1LM[left:right])
-    intrp_q2LM = InterpolatedUnivariateSpline(time[left:right], q2LM[left:right])
-
-    Q = np.zeros((2, 2))
-
-    Q[:, 0] = intrp_q1LM.derivatives(nrTimePeak)[0:2]
-    Q[:, 1] = intrp_q2LM.derivatives(nrTimePeak)[0:2]
-
-    # Build the RHS of Eq.(10)
-    # Compute the NR fits
-    nra = fits_dict["amp"]
-    nraDot = fits_dict["damp"]
-
-    # Compute amplitude and derivatives at the right time
     intrp_amp = InterpolatedUnivariateSpline(time[left:right], amplitude[left:right])
+    q1LM_a = intrp_q1LM(nrTimePeak)
+    amp = intrp_amp(nrTimePeak)
 
-    amp, damp, ddamp = intrp_amp.derivatives(nrTimePeak)[:-1]
+    nra = fits_dict["amp"]  # NR fit of the amplitude at the attachment
 
-    # Assemble RHS
-    amps = np.array([nra - amp, nraDot - damp])[0]
-
-    # Solve the equation Q*coeffs = amps
-    # res = np.linalg.solve(Q, amps)
-
-    coeffs["a1"] = amps / Q[0, 0]  # res[0]
-    coeffs["a2"] = 0.0  # res[1]
-    coeffs["a3"] = 0.0
+    coeffs = {"a1": (nra - amp) / q1LM_a, "a2": 0.0, "a3": 0.0}
 
     if coeffs["a1"] > 2e4:
         coeffs["a1"] = 2e4
-        fits_dict["amp"] = coeffs["a1"] * Q[0, 0]
+        fits_dict["amp"] = coeffs["a1"] * q1LM_a
 
     # The correction is applied along the dynamics as 1 + q1 * a1 (only a1 is
     # fitted here), so a negative a1 drives it through zero wherever
@@ -427,47 +399,13 @@ def EOBCalculateNQCCoefficients_freeattach_BNS(
         a1_min = (NQC_MIN_AMPLITUDE_FACTOR - 1.0) / q1_max if q1_max > 0.0 else -np.inf
         if coeffs["a1"] < a1_min:
             coeffs["a1"] = a1_min
-            # nra = amp + a1 * Q[0, 0]: record the amplitude actually reached,
+            # nra = amp + a1 * q1LM(t_a): record the amplitude actually reached,
             # since the fitted input value is no longer enforced.
-            fits_dict["amp"] = amp + coeffs["a1"] * Q[0, 0]
+            fits_dict["amp"] = amp + coeffs["a1"] * q1LM_a
 
-    # Now we (should) have calculated the a values.
-    # We now compute the frequency NQCs (b1,b2) by solving Eq.(11) of T1100433v2
-    # Populate the P matrix in LHS of Eq.(11) of T1100433v2
-    intrp_p1 = InterpolatedUnivariateSpline(time[left:right], p1[left:right])
-    intrp_p2 = InterpolatedUnivariateSpline(time[left:right], p2[left:right])
-    # P = np.zeros((2, 2))
-
-    # P[:, 0] = -intrp_p1.derivatives(nrTimePeak)[1:-1]
-    # P[:, 1] = -intrp_p2.derivatives(nrTimePeak)[1:-1]
-
-    P = -intrp_p1.derivatives(nrTimePeak)[1:-1][0]
-
-    # Build the RHS of Eq.(11)
-    # Compute frequency and derivative at the right time
-    intrp_phase = InterpolatedUnivariateSpline(time[left:right], phase[left:right])
-    omega, omegaDot = intrp_phase.derivatives(nrTimePeak)[1:-1]
-
-    # Since the phase can be decreasing, we need to take care not to have a -ve frequency
-    if omega * omegaDot > 0.0:
-        omega = np.abs(omega)
-        omegaDot = np.abs(omegaDot)
-    else:
-        omega = np.abs(omega)
-        omegaDot = -np.abs(omegaDot)
-
-    # Compute the NR fits
-    nromega = np.abs(fits_dict["omega"])
-    nromegaDot = np.abs(fits_dict["domega"])
-
-    # Assemble RHS
-    # omegas = np.array([nromega - omega, nromegaDot - omegaDot])
-    omegas = nromega - omega
-
-    # Solve the equation P*coeffs = omegas
-    # res = np.linalg.solve(P, omegas)
-    coeffs["b1"] = 0.0  # omegas/P # res[0]
-    coeffs["b2"] = 0.0  # res[1]
+    # No frequency NQCs: the phase of the mode is left untouched.
+    coeffs["b1"] = 0.0
+    coeffs["b2"] = 0.0
     return coeffs
 
 
