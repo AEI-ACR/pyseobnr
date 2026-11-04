@@ -414,11 +414,16 @@ def EOBCalculateNQCCoefficients_freeattach_BNS(
     # This happens when the attachment sits at a radial turning point, where
     # q1 -> 0 and a1 = (nra - amp) / (q1 * amp) is driven to large values by a
     # vanishing denominator rather than by a large correction. Keep the
-    # correction positive along the fine dynamics passed in here. a1 > 0 can
-    # only amplify; that is limited by the clamp above and by
-    # NQC_MAX_AMPLITUDE_FACTOR (see SEOBNRv5THM_opt).
+    # correction positive along the fine dynamics up to the attachment: the
+    # merger model replaces what follows, where q1 can grow further (the plunge
+    # after a turning point of p_r) and would tighten the bound beyond what the
+    # kept waveform needs, missing the fitted value at the attachment. One
+    # sample past the nearest one (idx) is included, since the correction is
+    # interpolated across the attachment. a1 > 0 can only amplify; that is
+    # limited by the clamp above and by NQC_MAX_AMPLITUDE_FACTOR (see
+    # SEOBNRv5THM_opt).
     if coeffs["a1"] < 0.0:
-        q1_max = np.max(q1)
+        q1_max = np.max(q1[: idx + 2])
         a1_min = (NQC_MIN_AMPLITUDE_FACTOR - 1.0) / q1_max if q1_max > 0.0 else -np.inf
         if coeffs["a1"] < a1_min:
             coeffs["a1"] = a1_min
