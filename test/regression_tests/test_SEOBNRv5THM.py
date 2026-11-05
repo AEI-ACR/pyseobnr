@@ -378,7 +378,11 @@ def test_spa_fft_five_frequency_points(basic_thm_parameters):
     """SPA+FFT FD path evaluated on an arbitrary small (5-point) frequency
     array returns the polarizations exactly on those requested frequencies."""
     frequencies = np.array([50.0, 100.0, 300.0, 900.0, 1500.0])
-    params = basic_thm_parameters | {"frequency_array": frequencies}
+    # the (2,2) only: the values below were frozen with that former default
+    params = basic_thm_parameters | {
+        "frequency_array": frequencies,
+        "mode_array": [(2, 2)],
+    }
 
     wfm_gen = GenerateWaveform(params)
     hp, hc, freqs = wfm_gen.generate_fd_polarizations_stationary_phase_approximation()
@@ -532,7 +536,8 @@ def _gen_test_data_thm(test_type: str):
     """Replicate the structure of ``gen_test_data`` from
     ``test_SEOBNRv5HM.py`` but for a BNS configuration with SEOBNRv5THM.
     """
-    params_dict = _basic_bns_params_dict()
+    # the (2,2) only: the expected values were frozen with that former default
+    params_dict = _basic_bns_params_dict() | {"mode_array": [(2, 2)]}
     wfm_gen = GenerateWaveform(params_dict)
 
     params_dict2 = params_dict.copy()
@@ -647,7 +652,8 @@ def test_regression_dynamics_thm():
         chi2=chi_2,
         omega_start=omega0,
         approximant="SEOBNRv5THM",
-        settings={"M": _MTOT_BNS},
+        # the dynamics do not depend on the modes returned: one mode keeps it fast
+        settings={"M": _MTOT_BNS, "return_modes": [(2, 2)]},
         lambda2Tidal1=_LAMBDA1,
         lambda2Tidal2=_LAMBDA2,
         debug=True,

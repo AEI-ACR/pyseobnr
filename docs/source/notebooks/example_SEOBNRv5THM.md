@@ -55,7 +55,7 @@ omega_start = 0.006  # orbital frequency in geometric units with M=1, ~ 144 Hz f
 Note that, given their low total masses, BNS signals in ground-based detectors usually span multiple thousands of cycles starting from 20 Hz or lower.
 
 ## Default mode
-We get a time array and a dictionary of complex modes. By default, SEOBNRv5THM returns TODO. Note that for *non-precessing* spins, *only positive m modes are returned*
+We get a time array and a dictionary of complex modes. By default, SEOBNRv5THM returns the (2,2), (2,1), (3,3) and (4,4) modes. Note that for *non-precessing* spins, *only positive m modes are returned*
 
 ```{code-cell} ipython3
 t, modes = generate_modes_opt(

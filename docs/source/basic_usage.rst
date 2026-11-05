@@ -109,7 +109,8 @@ deformabilities :math:`\Lambda_2` of the two stars as additional parameters. Its
 matter parameters (f-mode frequencies, octupolar deformabilities, spin-induced
 multipoles) are computed from quasi-universal relations, unless they are given (see the
 :py:class:`GenerateWaveform <pyseobnr.generate_waveform.GenerateWaveform>` docstring).
-By default the model returns only the (2,2) mode:
+By default the model returns the (2,2), (2,1), (3,3) and (4,4) modes, the mode array
+given here; the (3,2), (4,3) and (5,5) modes are available on request:
 
 .. code-block:: python
 
