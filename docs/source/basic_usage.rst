@@ -25,6 +25,9 @@ waveform information. This class then allows one to:
   approximation combined with an FFT of the late inspiral and merger [Haberland2026]_ via
   :py:meth:`generate_fd_polarizations_stationary_phase_approximation
   <pyseobnr.generate_waveform.GenerateWaveform.generate_fd_polarizations_stationary_phase_approximation>`
+- compute the frequency-domain modes of ``SEOBNRv5THM`` that make up these polarizations,
+  with the conventions of LAL ``SimInspiralChooseFDModes``, via :py:meth:`generate_fd_modes
+  <pyseobnr.generate_waveform.GenerateWaveform.generate_fd_modes>`
 
 The input parameters to :py:class:`GenerateWaveform
 <pyseobnr.generate_waveform.GenerateWaveform>` are expected to be in the so-called `cosmo`

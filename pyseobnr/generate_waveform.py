@@ -2159,8 +2159,115 @@ class GenerateWaveform:
             self.parameters.clear()
             self.parameters.update(parameters_at_entry)
 
-    def _generate_fd_polarizations_stationary_phase_approximation(self):
-        """See :py:meth:`.generate_fd_polarizations_stationary_phase_approximation`."""
+    def generate_fd_modes(self):
+        """
+        Generate the frequency-domain modes of ``SEOBNRv5THM`` in physical units,
+        following the conventions of LAL ``SimInspiralChooseFDModes``.
+
+        These are the modes that
+        :py:meth:`generate_fd_polarizations_stationary_phase_approximation` combines
+        into :math:`\\tilde h_+(f)` and :math:`\\tilde h_\\times(f)` (stationary phase
+        approximation in the inspiral, FFT of the late inspiral and merger
+        [Haberland2026]_), on the same frequency grid extended to negative frequencies:
+
+        * ``frequencies`` runs from ``-f_max`` to ``f_max`` and contains ``f = 0`` once,
+          in the middle, as in LAL. For the equidistant grid it is in steps of
+          ``deltaF`` (``2 f_max / deltaF + 1`` points). A user-supplied
+          ``frequency_array`` is mirrored to negative frequencies, and ``f = 0`` is
+          added if the array does not start with it (the modes vanish there).
+        * ``h_lm(f)`` is the Fourier transform
+          :math:`\\int h_{\\ell m}(t)\\, e^{-2 \\pi i f t}\\, dt` of the mode of
+          :py:meth:`generate_td_modes`, with :math:`t = 0` at the merger, in units of
+          strain times seconds.
+        * The modes with ``m > 0`` are non-zero only at negative frequencies, those with
+          ``m < 0`` only at positive frequencies, and
+          :math:`h_{\\ell m}(f) = (-1)^\\ell h^*_{\\ell, -m}(-f)`. The other half of the
+          spectrum of each mode (counter-rotating content) is not modeled and is zero.
+        * The modes do not depend on ``inclination`` and ``phi_ref``. With
+          :math:`Y_{\\ell m} = {}_{-2}Y_{\\ell m}(\\iota, \\pi/2 - \\phi_{\\rm ref})`,
+
+          .. math::
+
+              \\tilde h_+(f) = \\frac{1}{2} \\sum_{\\ell, m} \\left[
+              h_{\\ell m}(f) Y_{\\ell m} + h^*_{\\ell m}(-f) Y^*_{\\ell m} \\right],
+              \\qquad
+              \\tilde h_\\times(f) = \\frac{i}{2} \\sum_{\\ell, m} \\left[
+              h_{\\ell m}(f) Y_{\\ell m} - h^*_{\\ell m}(-f) Y^*_{\\ell m} \\right]
+
+          gives the polarizations of
+          :py:meth:`generate_fd_polarizations_stationary_phase_approximation`. This is
+          the sum of LAL ``SimInspiralPolarizationsFromSphHarmFrequencySeries``.
+        * As for the polarizations, the inspiral starts below ``f22_start``
+          (``SimInspiralFD`` procedure) and each mode carries the start tapers of the
+          time-domain conditioning (``SimInspiralTDConditionStage1`` and ``2``) at the
+          time at which it radiates at the frequency ``f``. The modes are zero below
+          ``f22_start``; the modes with ``m > 2`` start above it.
+
+        Returns
+        -------
+        (frequencies, hlm_dict)
+            ``numpy`` arrays: the frequencies in Hz and a dictionary of the modes on
+            these frequencies, with keys ``(l, m)`` for both signs of ``m``.
+        """
+        if self.parameters["approximant"] != "SEOBNRv5THM":
+            raise ValueError(
+                "Frequency-domain modes are available only for the approximant "
+                "SEOBNRv5THM."
+            )
+
+        # The parameters are restored as in
+        # generate_fd_polarizations_stationary_phase_approximation
+        parameters_at_entry = self.parameters.copy()
+        try:
+            result = self._generate_fd_polarizations_stationary_phase_approximation(
+                modes_only=True
+            )
+        finally:
+            self.parameters.clear()
+            self.parameters.update(parameters_at_entry)
+
+        hlm_one_sided, grid, offset = result
+        grid = np.asarray(grid)
+        # As in LAL, f = 0 appears once, in the middle of the frequencies. It is added
+        # to a frequency_array that does not start with it: the modes vanish there
+        if grid[0] != 0:
+            grid = np.concatenate(([0.0], grid))
+            offset += 1
+        n_negative = len(grid) - 1
+        frequencies = np.concatenate((-grid[:0:-1], grid))
+
+        hlm_dict = {}
+        for (ell, emm), hlm in hlm_one_sided.items():
+            # Swapped masses are a pi rotation in the orbital plane, i.e. a minus sign
+            # for the odd modes, which generate_td_modes does not apply to the SPA modes
+            if self.swap_masses and emm % 2 != 0:
+                hlm = -hlm
+            # The SPA+FFT model evaluates, for m > 0, the dominant (positive-frequency)
+            # half of the spectrum of conj(h_lm): h_lm(-f)^* = (-1)^l h_{l,-m}(f), f > 0
+            hlm_on_grid = np.zeros(len(grid), dtype=np.complex128)
+            hlm_on_grid[offset : offset + len(hlm)] = hlm
+
+            mode_positive_m = np.zeros(len(frequencies), dtype=np.complex128)
+            mode_positive_m[:n_negative] = np.conj(hlm_on_grid[::-1][:n_negative])
+            mode_negative_m = np.zeros(len(frequencies), dtype=np.complex128)
+            mode_negative_m[n_negative:] = pow(-1, ell) * hlm_on_grid
+
+            hlm_dict[(ell, emm)] = mode_positive_m
+            hlm_dict[(ell, -emm)] = mode_negative_m
+
+        return frequencies, hlm_dict
+
+    def _generate_fd_polarizations_stationary_phase_approximation(
+        self, modes_only: bool = False
+    ):
+        """See :py:meth:`.generate_fd_polarizations_stationary_phase_approximation`.
+
+        With ``modes_only`` (used by :py:meth:`.generate_fd_modes`), the modes are
+        returned before they are combined: the dictionary of
+        :py:meth:`.generate_td_modes`, the frequency grid on which the polarizations
+        would be returned, and the index in that grid of the first frequency at which
+        the modes are evaluated.
+        """
         if self.parameters["approximant"] not in ["SEOBNRv5THM"]:
             raise ValueError(
                 "Currently only SEOBNRv5THM supports the SPA + FFT method. Please choose this approximant."
@@ -2307,6 +2414,13 @@ class GenerateWaveform:
         )
 
         _, hlm_dict = self.generate_td_modes()
+
+        if modes_only:
+            if equidistant_grid:
+                return hlm_dict, self.parameters["full_frequency_grid"], start_zeros + 1
+            if frequency_grid_starts_earlier_than_f22_start:
+                return hlm_dict, self.parameters["full_frequency_grid"], start_idx
+            return hlm_dict, self.parameters["frequency_array"], 0
 
         incl = self.parameters["inclination"]
         # Swapped masses are a pi rotation in the orbital plane; the SPA modes are

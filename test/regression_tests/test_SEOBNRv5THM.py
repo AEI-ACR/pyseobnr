@@ -10,6 +10,7 @@ SEOBNRv5THM is the spin-aligned tidal model for binary neutron stars
 
 from pathlib import Path
 
+import lal
 import numpy as np
 import pandas as pd
 
@@ -415,6 +416,103 @@ def test_spa_fft_five_frequency_points(basic_thm_parameters):
     # Regression test
     np.testing.assert_allclose(hp, hp_comparison, rtol=3e-2, atol=1e-26)
     np.testing.assert_allclose(hc, hc_comparison, rtol=3e-2, atol=1e-26)
+
+
+# ---------------------------------------------------------------------------
+# Frequency-domain modes of the SPA+FFT model. These tests check that nothing has
+# broken or changed; their conventions (LAL SimInspiralChooseFDModes) and their
+# agreement with the time-domain modes are checked in the review of the model.
+# ---------------------------------------------------------------------------
+
+_MODES_FD_TEST = [(2, 2), (2, 1), (3, 3), (4, 4)]
+
+
+def test_spa_fft_modes_add_up_to_polarizations(basic_thm_parameters):
+    """The frequency-domain modes come with both signs of m on the frequencies
+    -f_max ... f_max and add up to the polarizations of the SPA+FFT model. The bodies
+    are given with mass1 < mass2, so that the odd-m modes carry the sign of their
+    exchange."""
+    params = basic_thm_parameters | {
+        "mass1": _M2_BNS,
+        "mass2": _M1_BNS,
+        "spin1z": basic_thm_parameters["spin2z"],
+        "spin2z": basic_thm_parameters["spin1z"],
+        "lambda2Tidal1": _LAMBDA2,
+        "lambda2Tidal2": _LAMBDA1,
+        "phi_ref": 0.4,
+        "mode_array": _MODES_FD_TEST,
+    }
+    wfm_gen = GenerateWaveform(params)
+    frequencies, modes = wfm_gen.generate_fd_modes()
+
+    n = round(params["f_max"] / params["deltaF"])
+    np.testing.assert_allclose(
+        frequencies, params["deltaF"] * np.arange(-n, n + 1), rtol=0, atol=1e-9
+    )
+    assert set(modes) == {
+        (ell, s * emm) for ell, emm in _MODES_FD_TEST for s in (1, -1)
+    }
+    for (ell, emm), mode in modes.items():
+        assert np.isfinite(mode).all()
+        # m > 0 at negative frequencies, m < 0 at positive ones
+        assert not mode[frequencies > 0 if emm > 0 else frequencies < 0].any()
+
+    # The same instance: generate_fd_modes leaves the parameters unchanged
+    hp, hc, _ = wfm_gen.generate_fd_polarizations_stationary_phase_approximation()
+    hp_modes = np.zeros(n + 1, dtype=complex)
+    hc_modes = np.zeros(n + 1, dtype=complex)
+    for (ell, emm), mode in modes.items():
+        ylm = lal.SpinWeightedSphericalHarmonic(
+            params["inclination"], np.pi / 2 - params["phi_ref"], -2, ell, emm
+        )
+        # h_lm(f) Y_lm and conj(h_lm(-f) Y_lm), at f >= 0
+        h_ylm = mode[n:] * ylm
+        h_ylm_conj = np.conj(mode[n::-1] * ylm)
+        hp_modes += 0.5 * (h_ylm + h_ylm_conj)
+        hc_modes += 0.5j * (h_ylm - h_ylm_conj)
+
+    for h, h_modes in ((hp.data.data, hp_modes), (hc.data.data, hc_modes)):
+        np.testing.assert_allclose(h_modes, h, rtol=0, atol=1e-13 * np.max(np.abs(h)))
+
+
+def test_spa_fft_modes_five_frequency_points(basic_thm_parameters):
+    """Regression test of the frequency-domain modes on the frequencies of
+    test_spa_fft_five_frequency_points, mirrored to negative frequencies with f = 0
+    added in the middle."""
+    frequencies = np.array([50.0, 100.0, 300.0, 900.0, 1500.0])
+    params = basic_thm_parameters | {
+        "frequency_array": frequencies,
+        "mode_array": _MODES_FD_TEST,
+    }
+    frequencies_modes, modes = GenerateWaveform(params).generate_fd_modes()
+
+    np.testing.assert_array_equal(
+        frequencies_modes, np.concatenate((-frequencies[::-1], [0.0], frequencies))
+    )
+
+    # The m < 0 modes, at the positive frequencies
+    h22_comparison = np.array(
+        [
+            2.59392876e-23 + 1.31444537e-23j,
+            -6.33540000e-24 - 1.11590490e-23j,
+            -1.45065535e-24 - 3.11933411e-24j,
+            -1.45600028e-25 + 7.66315242e-25j,
+            3.93033985e-26 - 2.95231333e-25j,
+        ]
+    )
+    h33_comparison = np.array(
+        [
+            3.46524324e-26 + 1.16339369e-25j,
+            -6.71673043e-26 - 4.63970319e-27j,
+            -1.16473735e-26 - 2.32973380e-26j,
+            -2.35885939e-27 + 9.27272050e-27j,
+            -4.51588005e-27 + 2.62908921e-27j,
+        ]
+    )
+    # Changes in the last bit of the inputs move these values by up to 6e-4 near
+    # merger (t = 0 moves by ~1e-8 s)
+    np.testing.assert_allclose(modes[(2, -2)][6:], h22_comparison, rtol=1e-2)
+    np.testing.assert_allclose(modes[(3, -3)][6:], h33_comparison, rtol=1e-2)
 
 
 # ---------------------------------------------------------------------------
