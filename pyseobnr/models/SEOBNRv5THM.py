@@ -41,6 +41,7 @@ from ..eob.waveform.compute_hlms import (
     compute_tidal_tapering_v5T,
     concatenate_modes,
     interpolate_modes_fast,
+    orbital_phase_interpolant,
 )
 from ..eob.waveform.stationary_phase_plus_fft import (
     compute_fd_polarizations_via_spa_plus_fft,
@@ -1006,7 +1007,7 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
                 self.t_attach_BBH = t_attach_BBH
 
                 # Transition between BNS and BBH case
-                scale = SmoothTransitionFunction(self.kappaT, a=10.0, b=20.0, flip=True)
+                scale = SmoothTransitionFunction(self.kappaT, a=0.0, b=20.0, flip=True)
                 # Transition between BNS and BBH case
                 t_attach = self.t_attach_BBH * scale + t_attach * (1 - scale)
                 self.t_attach = t_attach
@@ -1074,7 +1075,7 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
                 t_fine,
                 polar_dynamics_fine,
                 t_attach,
-                0.0,
+                0.0,  # explicitly set to 0 because part of t_attach
                 self.m_1,
                 self.m_2,
                 self.chi_1,
@@ -1154,30 +1155,29 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
 
                 t_original = dynamics[:, 0]
                 phi_orb = dynamics[:, 2]
+                # one interpolant of the carrier, for the modes and the tapering
+                intrp_orb = orbital_phase_interpolant(t_original, phi_orb)
                 hlms_interp = interpolate_modes_fast(
                     t_original,
                     t_new,
                     hlms_joined,
                     phi_orb,
+                    intrp_orb=intrp_orb,
                 )
                 del hlms_joined
 
                 # Step 9: construct the full IMR waveform
                 self.tau_phase_factor = self.settings.get("tau_phase", 3.5)
 
-                t_full, hlms_full = compute_tidal_tapering_v5T(  # compute_non_tapered(
+                t_full, hlms_full = compute_tidal_tapering_v5T(
                     t_new,
                     hlms_interp,
                     t_fine,
                     hlms_fine,
-                    self.m_1,
-                    self.m_2,
-                    self.chi_1,
-                    self.chi_2,
-                    self.kappaT,
                     t_attach,
                     self.fits_dict,
                     self.tau_phase_factor,
+                    phi_orb_interp=intrp_orb.eval_e_vector,
                 )
 
                 self.t = t_full
@@ -1258,31 +1258,28 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
 
                     t_original = dynamics[FFT_start_idx:, 0]
                     phi_orb = dynamics[FFT_start_idx:, 2]
+                    # one interpolant of the carrier, for the modes and the tapering
+                    intrp_orb = orbital_phase_interpolant(t_original, phi_orb)
                     hlms_interp = interpolate_modes_fast(
                         t_original,
                         t_new,
                         hlms_old,
                         phi_orb,
+                        intrp_orb=intrp_orb,
                     )
 
                     # Step 10: construct the IMR waveform for the late inspiral
                     self.tau_phase_factor = self.settings.get("tau_phase", 3.5)
 
-                    t_full, hlms_full = (
-                        compute_tidal_tapering_v5T(  # compute_non_tapered(
-                            t_new,
-                            hlms_interp,
-                            t_fine,
-                            hlms_fine,
-                            self.m_1,
-                            self.m_2,
-                            self.chi_1,
-                            self.chi_2,
-                            self.kappaT,
-                            t_attach,
-                            self.fits_dict,
-                            self.tau_phase_factor,
-                        )
+                    t_full, hlms_full = compute_tidal_tapering_v5T(
+                        t_new,
+                        hlms_interp,
+                        t_fine,
+                        hlms_fine,
+                        t_attach,
+                        self.fits_dict,
+                        self.tau_phase_factor,
+                        phi_orb_interp=intrp_orb.eval_e_vector,
                     )
 
                     # Last, we need to compute all the FFT'd modes and stitch
