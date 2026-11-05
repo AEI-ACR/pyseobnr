@@ -5,6 +5,7 @@ on the arrays it returns for given systems.
 """
 
 import numpy as np
+from scipy.interpolate import CubicSpline
 
 import pytest
 
@@ -54,6 +55,17 @@ def _one_sided_derivatives(t, phase, t_junction, side, n_points=12, degree=4):
         sel = np.flatnonzero(t > t_junction)[:n_points]
     poly = np.polynomial.Polynomial.fit(t[sel] - t_junction, phase[sel], degree)
     return poly.deriv(1)(0.0), poly.deriv(2)(0.0)
+
+
+def _spline_third_derivative(t, phase, t_junction):
+    """Largest absolute third derivative of a cubic spline through the whole
+    ``phase``: within 3 samples of ``t_junction``, and over [-55, 10] M more than
+    6 M away from it."""
+    dt = t[1] - t[0]
+    d3 = np.abs(CubicSpline(t, phase).derivative(3)(t))
+    near = np.abs(t - t_junction) <= 3 * dt
+    away = (np.abs(t - t_junction) > 6) & (t > -55) & (t < 10)
+    return d3[near].max(), d3[away].max()
 
 
 def test_unwrap_mode_phase_above_nyquist():
@@ -116,19 +128,43 @@ def test_tapering_22_independent_of_sampling_rate(monkeypatch):
 def test_tapering_higher_modes_phase_c2(monkeypatch, params):
     """The phase of the higher modes and its first two derivatives are
     continuous at t_attach - 12M, where the transition to the asymptotic
-    frequency starts."""
+    frequency starts.
+
+    First derivative: one-sided fits on each side of the junction (measured
+    differences 3e-5 to 1e-4 relative).
+
+    Second derivative: a cubic spline through the whole phase turns a jump of
+    the second derivative into a peak of its third derivative at the junction,
+    of height ~ jump / dt. The third derivative of a C2 phase may jump there,
+    but does not depend on dt. Measured with the phase forced to be C1 only
+    (``tau_freq = 12``, a jump of ~20%), the case this test was written for:
+
+    * halving dt multiplies the peak by 2.11-2.16 (C1 only), by 1.02-1.07 (now);
+    * at 65536 Hz the peak is 2.99-5.13 times the largest value away from the
+      junction (C1 only), 1.64-1.68 times (now).
+
+    Small jumps are not resolved: a 1% jump (``tau_freq`` 1% too large) is not
+    distinguished from the C2 phase; ~5% is an estimate of the smallest jump the
+    test catches, from the ~20% one. One-sided fits of the second derivative are not used: the fine
+    dynamics are a cubic spline through the steps of the integrator (4 to 9 M
+    apart near the merger, at times that depend on rounding), and a fit across
+    one of its knots moves by up to ~1%, depending on the platform."""
     t, hlms = _tapered_modes(monkeypatch, _bns_params(65536.0, **params))
+    t_half, hlms_half = _tapered_modes(monkeypatch, _bns_params(131072.0, **params))
     assert t[1] - t[0] < 1.5
+    assert (t_half[1] - t_half[0]) == pytest.approx((t[1] - t[0]) / 2)
 
     for mode, h in hlms.items():
         if mode == (2, 2) or not np.any(h):
             continue
         phase = np.unwrap(np.angle(h))
-        d1_left, d2_left = _one_sided_derivatives(t, phase, -12.0, "left")
-        d1_right, d2_right = _one_sided_derivatives(t, phase, -12.0, "right")
-
-        # The one-sided fits on ~13M of samples resolve the derivatives to about
-        # 1e-4 (first) and 2e-3 (second) relative: the second derivative used to
-        # jump by 20-35% for these systems
+        d1_left, _ = _one_sided_derivatives(t, phase, -12.0, "left")
+        d1_right, _ = _one_sided_derivatives(t, phase, -12.0, "right")
         assert d1_right == pytest.approx(d1_left, rel=1e-3), mode
-        assert d2_right == pytest.approx(d2_left, rel=1e-2), mode
+
+        peak, away = _spline_third_derivative(t, phase, -12.0)
+        peak_half, _ = _spline_third_derivative(
+            t_half, np.unwrap(np.angle(hlms_half[mode])), -12.0
+        )
+        assert peak_half / peak < 1.3, mode
+        assert peak / away < 2.5, mode
