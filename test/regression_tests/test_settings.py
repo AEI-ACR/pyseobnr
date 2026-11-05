@@ -14,6 +14,7 @@ import pyseobnr
 from pyseobnr.eob.hamiltonian.Ham_align_a6_apm_AP15_DP23_gaugeL_Tay_C import (
     Ham_align_a6_apm_AP15_DP23_gaugeL_Tay_C as Ham_aligned_opt,
 )
+from pyseobnr.eob.hamiltonian.Ham_align_v5T import Ham_align_DT_C
 from pyseobnr.eob.hamiltonian.Ham_AvgS2precess_simple_cython_PA_AD import (
     Ham_AvgS2precess_simple_cython_PA_AD as Ham_prec_pa_cy,
 )
@@ -192,6 +193,21 @@ def test_default_settings_EHM():
     #   current : MTSUN_SI = 4.925490947641266978197229498498379006e-6
     assert cls.dt == 2.4627454738206332e-05  # 2.4627455127717882e-05
     assert cls.return_modes == [(2, 2), (2, 1), (3, 3), (3, 2), (4, 4), (4, 3)]
+
+
+def test_default_settings_THM():
+    cls = SEOBNRv5THM_opt(
+        q=1.1,
+        chi_1=0.05,
+        chi_2=-0.03,
+        omega0=0.012,
+        H=Ham_align_DT_C,
+        RR=SEOBNRv5RRForce(),
+        lambda2Tidal1=500.0,
+        lambda2Tidal2=800.0,
+    )
+
+    assert cls.return_modes == [(2, 2), (2, 1), (3, 3), (4, 4)]
 
 
 def test_radial_anomaly_settings_EHM():

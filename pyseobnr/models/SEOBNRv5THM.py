@@ -134,9 +134,9 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
         :param settings: Model settings overriding the defaults of
             :py:meth:`_default_settings`: ``M`` (total mass in solar masses, 3), ``dt``
             (time spacing in seconds), ``postadiabatic`` (``True``), ``return_modes``
-            (``[(2, 2)]``), ``spinshift`` and ``spinmultipoles`` (``True``, include the
-            spin-induced shifts of the f-mode frequencies and the spin-induced
-            multipoles). Other keys read by the model include ``f_ref``
+            (``[(2, 2), (2, 1), (3, 3), (4, 4)]``), ``spinshift`` and ``spinmultipoles``
+            (``True``, include the spin-induced shifts of the f-mode frequencies and the
+            spin-induced multipoles). Other keys read by the model include ``f_ref``
             (reference frequency in Hz), ``lmax``, ``lmax_nyquist``, ``PA_order``,
             ``tol_PA``, ``rtol_ode``, ``atol_ode``, ``step_back``, ``DeltaT`` (overrides
             the NR-calibrated time between the reference point and the merger),
@@ -445,9 +445,9 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
         * ``dt``: time spacing of the returned modes, in seconds,
         * ``postadiabatic``: use the post-adiabatic dynamics for the early inspiral
           (``True``),
-        * ``return_modes``: modes to return (``[(2, 2)]``); the model can return any of
-          the modes (2,2), (2,1), (3,3), (3,2), (4,4), (4,3) and (5,5), and the (2,2)
-          mode has to be included,
+        * ``return_modes``: modes to return (``[(2, 2), (2, 1), (3, 3), (4, 4)]``); the
+          model can return any of the modes (2,2), (2,1), (3,3), (3,2), (4,4), (4,3) and
+          (5,5), and the (2,2) mode has to be included,
         * ``spinshift``: include the spin-induced shifts of the f-mode frequencies
           (``True``); if ``False`` they are set to 0,
         * ``spinmultipoles``: include the spin-induced multipoles of the neutron stars
@@ -461,8 +461,8 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
             dt=1.4776472842923804e-05,  # Desired time spacing, *in seconds*
             debug=False,  # Run in debug mode
             postadiabatic=True,  # Use postadiabatic?
-            return_modes=[(2, 2)],  # (2, 1), (3, 3), (3, 2), (4, 4), (4, 3), (5, 5)],
-            # For now we only try to model (2,2)
+            # (3, 2), (4, 3) and (5, 5) are available on request
+            return_modes=[(2, 2), (2, 1), (3, 3), (4, 4)],
             use_nqcs=True,  # Use NQCs?
             spinshift=True,  # Use spinshift in keff?
             spinmultipoles=True,

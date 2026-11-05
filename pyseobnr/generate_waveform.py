@@ -270,7 +270,8 @@ def generate_modes_opt(
             * ``CES4{1,2}`` -- spin-induced hexadecapole coefficient; ``1.``
               for the black-hole value.
 
-            ``SEOBNRv5THM`` returns only the (2,2) mode unless ``return_modes`` is set.
+            ``SEOBNRv5THM`` returns the (2,2), (2,1), (3,3) and (4,4) modes unless
+            ``return_modes`` is set.
         debug (bool, optional): Run in debug mode. Defaults to False
 
     Raises:
@@ -634,8 +635,9 @@ class GenerateWaveform:
         The default modes are ``(2, 2)``, ``(2, 1)``, ``(3, 3)``, ``(3, 2)``,
         ``(4, 4)`` and ``(4, 3)``. In particular ``(5, 5)`` is not included
         and should be explicitly set through ``ModeArray``. For ``SEOBNRv5THM`` the
-        default are the TODO modes; the model can return all the modes above
-        and ``(5, 5)``, and the ``(2, 2)`` mode must be part of the mode array.
+        default modes are ``(2, 2)``, ``(2, 1)``, ``(3, 3)`` and ``(4, 4)``; the model
+        can return all the modes above and ``(5, 5)``, and the ``(2, 2)`` mode must be
+        part of the mode array.
 
         The tidal parameters are used only by ``SEOBNRv5THM``; they are dimensionless and
         normalized by the mass of the respective body. ``lambda1`` and ``lambda2`` (the

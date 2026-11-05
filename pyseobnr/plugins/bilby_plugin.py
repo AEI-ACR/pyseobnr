@@ -8,6 +8,8 @@ from pyseobnr.generate_waveform import GenerateWaveform
 
 
 def normalize_mode_array(mode_array):
+    if mode_array is None:  # the default modes of the approximant
+        return None
     out = []
     for x in mode_array:
         if isinstance(x, str):
@@ -109,7 +111,9 @@ def SEOBNRv5_binary_neutron_star(
     likely be significantly changed or removed in a future release.
     It calls pyseobnr's ``GenerateWaveform`` directly (not GWsignal) and targets
     the aligned-spin tidal approximant ``SEOBNRv5THM``; in-plane spin components
-    (from nonzero tilt_1/tilt_2) are not supported by that model.
+    (from nonzero tilt_1/tilt_2) are not supported by that model. Without a
+    ``mode_array`` (or with ``None``) the model's default modes are used: (2,2),
+    (2,1), (3,3) and (4,4).
     """
 
     # print(f"{frequency_array=}, {mass_1=}, {mass_2=}, {luminosity_distance=}, {a_1=}, {tilt_1=}, {phi_12=}, {a_2=}, {tilt_2=}, {phi_jl=}, {theta_jn=}, {phase=}, {lambda_1=}, {lambda_2=}, {kwargs=}")
@@ -159,7 +163,7 @@ def SEOBNRv5_binary_neutron_star(
         deltaF=1.0
         / kwargs.get("duration", 1.0 / (frequency_array[1] - frequency_array[0])),
         deltaT=1.0 / kwargs.get("sampling_frequency", 2 * frequency_array[-1]),
-        mode_array=normalize_mode_array(kwargs.get("mode_array", [(2, 2)])),
+        mode_array=normalize_mode_array(kwargs.get("mode_array")),
         f_max=frequency_array[-1],
         pn_amplitude_order=0,
         phi_ref=phase,
