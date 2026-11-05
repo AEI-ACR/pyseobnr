@@ -12,10 +12,15 @@ The module also provides the frequencies at which the dynamics is stopped or swi
 from the post-adiabatic to the ODE evolution because of the f-mode resonances
 (:py:func:`LowestFmodeResonance`, :py:func:`NSStoppingConditions`); these expect the
 parameters normalized by the total mass.
+
+:py:func:`FmodeHzToDimensionless` and :py:func:`FmodeDimensionlessToHz` convert the
+f-mode frequencies and their spin-induced shifts between Hz and the dimensionless
+values normalized by the mass of the star.
 """
 
 import math
 
+import lal
 import numpy as np
 from scipy.optimize import fsolve
 
@@ -683,3 +688,53 @@ def NSStoppingConditions(EOBpars):
         omega22_NR = 1.0
 
     return [omega22_NR / 2, omega_stop_resonance]
+
+
+#
+# CONVERSION OF F-MODE FREQUENCIES BETWEEN HZ AND THE DIMENSIONLESS MODEL INPUTS
+#
+
+
+def FmodeHzToDimensionless(frequency_hz, mass):
+    """Convert an f-mode frequency of a star from Hz to the dimensionless
+    :math:`m \\omega = 2 \\pi f m` (:math:`G = c = 1`), normalized by the mass
+    :math:`m` of that star. This is how SEOBNRv5THM takes the f-mode frequencies
+    (``omega02Tidal1``, ``omega03Tidal1``, ...), how the relations of this module
+    return them, and how LAL takes them (``TidalQuadrupolarFMode1``,
+    ``TidalOctupolarFMode1``).
+
+    The spin-induced shifts (``spinshiftomega02Tidal1``, ...) are angular frequencies
+    in the same units and are converted with the same function. 0 Hz gives 0, the
+    value that switches the dynamical tides (or the shift) off.
+
+    The frequency and the mass must refer to the same frame: the frequency in the rest
+    frame of the star with the source-frame mass, or the observed frequency with the
+    redshifted (detector-frame) mass. Both give the same dimensionless value.
+
+    Args:
+        frequency_hz (float or numpy.ndarray): The frequency
+            :math:`f = \\omega / (2 \\pi)` in Hz.
+        mass (float or numpy.ndarray): The mass of the star (not the total mass) in
+            solar masses.
+
+    Returns:
+        float or numpy.ndarray: :math:`m \\omega`, dimensionless.
+    """
+    return 2 * np.pi * frequency_hz * mass * lal.MTSUN_SI
+
+
+def FmodeDimensionlessToHz(mass_omega, mass):
+    """Inverse of :py:func:`FmodeHzToDimensionless`: the frequency in Hz of the
+    dimensionless :math:`m \\omega` of a star of mass :math:`m`.
+
+    Args:
+        mass_omega (float or numpy.ndarray): :math:`m \\omega`, dimensionless, e.g.
+            ``omega02Tidal1`` or the value of
+            :py:func:`UniversalRelationomega02TidalVSlambda2Tidalv2`.
+        mass (float or numpy.ndarray): The mass of the star (not the total mass) in
+            solar masses.
+
+    Returns:
+        float or numpy.ndarray: The frequency :math:`f = \\omega / (2 \\pi)` in Hz.
+    """
+    return mass_omega / (2 * np.pi * mass * lal.MTSUN_SI)
