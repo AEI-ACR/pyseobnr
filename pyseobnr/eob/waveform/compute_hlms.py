@@ -1292,10 +1292,10 @@ def BNS_NQC_correction(
     )
     fits_dict = dict(
         amp=input_value_fits.habs(),
-        damp=input_value_fits.hdot(),
-        ddamp=input_value_fits.hdotdot(),
+        damp=0,  # not used
+        ddamp=0,  # not used
         omega=input_value_fits.omega(),
-        domega=input_value_fits.omegadot(),
+        domega=0,  # not used
     )
     if kappaT < 20:
         nu = m_1 * m_2

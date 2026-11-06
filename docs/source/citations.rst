@@ -114,3 +114,12 @@ References
 
    Link: https://arxiv.org/abs/1409.4431
 
+.. [Breschi22] *Kilohertz Gravitational Waves From Binary Neutron Star Mergers: Numerical-relativity Informed Postmerger Model*
+   Breschi, Bernuzzi, Chakravarti, Camilletti, Prakash, Perego. 2022.
+
+   Link: https://arxiv.org/abs/2205.09112
+
+.. [Gamba2023] *Analytically improved and numerical-relativity informed effective-one-body model for coalescing binary neutron stars*
+   Gamba, Breschi, Bernuzzi, Nagar, Cook, Doulis, Fabbri, Ortiz, Poudel, Rashti, Tichy, Ujevic. 2023.
+
+   Link: https://arxiv.org/abs/2307.15125
