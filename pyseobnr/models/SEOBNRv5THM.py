@@ -26,10 +26,10 @@ from ..eob.utils.universal_relations import (
     NSStoppingConditions,
     SmoothTransitionFunction,
     UniversalRelationlambda3TidalVSlambda2Tidal,
-    UniversalRelationomega02TidalVSlambda2Tidalv2,
+    UniversalRelationomega02TidalVSlambda2Tidal,
     UniversalRelationomega03TidalVSlambda3Tidal,
     UniversalRelationQuadMonVSlambda2Tidal,
-    UniversalRelationSpinInducedHexadecupoleVSSpinInducedQuadrupole,
+    UniversalRelationSpinInducedHexadecapoleVSSpinInducedQuadrupole,
     UniversalRelationSpinInducedOctupoleVSSpinInducedQuadrupole,
     UniversalRelationSpinShiftomega02VSlambda2Tidal,
     UniversalRelationSpinShiftomega03VSlambda2Tidal,
@@ -657,7 +657,7 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
 
         if lambda2Tidal1 > 0.0:
             if omega02Tidal1 is None:
-                self.omega02Tidal1 = UniversalRelationomega02TidalVSlambda2Tidalv2(
+                self.omega02Tidal1 = UniversalRelationomega02TidalVSlambda2Tidal(
                     lambda2Tidal1
                 )
             else:
@@ -710,7 +710,7 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
 
             if CES41 is None:
                 self.CES41 = (
-                    UniversalRelationSpinInducedHexadecupoleVSSpinInducedQuadrupole(
+                    UniversalRelationSpinInducedHexadecapoleVSSpinInducedQuadrupole(
                         CES21
                     )
                 )
@@ -728,7 +728,7 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
 
         if lambda2Tidal2 > 0.0:
             if omega02Tidal2 is None:
-                self.omega02Tidal2 = UniversalRelationomega02TidalVSlambda2Tidalv2(
+                self.omega02Tidal2 = UniversalRelationomega02TidalVSlambda2Tidal(
                     lambda2Tidal2
                 )
             else:
@@ -780,7 +780,7 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
 
             if CES42 is None:
                 self.CES42 = (
-                    UniversalRelationSpinInducedHexadecupoleVSSpinInducedQuadrupole(
+                    UniversalRelationSpinInducedHexadecapoleVSSpinInducedQuadrupole(
                         CES22
                     )
                 )

@@ -102,9 +102,10 @@ def UniversalRelationlambda3TidalVSlambda2Tidal(lambda2bar):
     return math.exp(lny)
 
 
-def UniversalRelationomega02TidalVSlambda2Tidalv2(lambda2bar):
+def UniversalRelationomega02TidalVSlambda2Tidal(lambda2bar):
     """
-    Eq. (7) of https://arxiv.org/pdf/2109.08145
+    Eq. (7) of [Sotani2021]_.
+
     Gives the l=2 f-mode (angular) frequency M_{NS}omega_{02}
     as a function the dimensionless l=2 tidal deformability: lambda2bar = 2/3 k2 / C^5
     where k2 is the l=2 Love number and C is the compactness.
@@ -134,37 +135,6 @@ def UniversalRelationomega02TidalVSlambda2Tidalv2(lambda2bar):
     constant = 2 * np.pi * 1.4 * 0.004925490947641268  # 2 pi * M_Sun_in_s * 1000 (kHz)
     coeffs = np.array([4.2590, -0.47874, -0.45353, 0.14439, -0.016194, 0.00064163])
     return np.poly1d(coeffs[::-1])(np.log10(lambda2bar)) * constant
-
-
-def UniversalRelationomega02TidalVSlambda2Tidal(lambda2bar):
-    """
-    Eq. (3.5) with coeffs from 1st column of Table I of https://arxiv.org/pdf/1408.3789.pdf
-    Gives the l=2 f-mode frequency M_{NS}omega_{02}
-    as a function the dimensionless l=2 tidal deformability: lambda2bar = 2/3 k2 / C^5
-    where k2 is the l=2 Love number and C is the compactness.
-    Compared to NR for 0 <= log(lambda2bar) <= 9, that is
-    1 <= lambda2bar <= 8100. Outside this range the fit is evaluated at the boundary.
-
-    Not used by SEOBNRv5THM, which uses
-    :py:func:`UniversalRelationomega02TidalVSlambda2Tidalv2`.
-
-    Args:
-        lambda2bar (float): The quadrupolar tidal deformability.
-
-    Returns:
-        float: The f-mode angular frequency M_{NS}omega_{02}.
-    """
-
-    coeffs = [1.82e-1, -6.836e-3, -4.196e-3, 5.215e-4, -1.857e-5]
-    if lambda2bar < 0.0:
-        raise ValueError("lambda2bar must be non-negative")
-    elif 0.0 <= lambda2bar < 1.0:
-        lnx = 0.0
-    elif 1.0 <= lambda2bar < math.exp(9.0):
-        lnx = math.log(lambda2bar)
-    else:
-        lnx = 9.0
-    return polyfitUniversalRelation(lnx, coeffs)
 
 
 def UniversalRelationomega03TidalVSlambda3Tidal(lambda3bar):
@@ -197,10 +167,10 @@ def UniversalRelationomega03TidalVSlambda3Tidal(lambda3bar):
 
 def UniversalRelationQuadMonVSlambda2Tidal(lambda2bar):
     """
-    Eq. (15) with coeffs from third row of Table I of https://arxiv.org/pdf/1608.02582.pdf (Yagi-Yunes)
+    Eq. (15) with coeffs from third row of Table I of [Yagi2023]_ (Yagi-Yunes)
 
     Gives the spin-induced quadrupole coefficient as a function the dimensionless l=2
-    tidal deformability: lambda2bar = 2/3 k2 C^5.
+    tidal deformability: lambda2bar = 2/3 k2 / C^5.
     This coefficient quadparam relates the spin-induced quadrupole to the square of the spin,
     according to :math:`Q = -quadparam*\\chi^2*m^3`.
 
@@ -234,8 +204,8 @@ def UniversalRelationQuadMonVSlambda2Tidal(lambda2bar):
 def UniversalRelationSpinInducedOctupoleVSSpinInducedQuadrupole(qm_def):
     """
     Quasi universal relation between spin-induced quadrupole and
-    spin-induced octupole moment based on Yagi & Yunes arxiv:1608.02582;
-    Table 2 of the review also given explicitly in NRTidalv2 paper https://arxiv.org/abs/1905.06011
+    spin-induced octupole moment based on Yagi & Yunes [Yagi2023]_;
+    Table 2 of the review also given explicitly in NRTidalv2 paper [Dietrich2019]_
 
     Args:
         qm_def (float): The spin-induced quadrupole coefficient (CES2).
@@ -249,11 +219,10 @@ def UniversalRelationSpinInducedOctupoleVSSpinInducedQuadrupole(qm_def):
     return math.exp(lny)
 
 
-def UniversalRelationSpinInducedHexadecupoleVSSpinInducedQuadrupole(qm_def):
+def UniversalRelationSpinInducedHexadecapoleVSSpinInducedQuadrupole(qm_def):
     """
     Quasi universal relation between spin-induced quadrupole and
-    spin-induced hexadecapole moment based on Yagi & Yunes arxiv:1608.02582;
-    Table 2 of the review also given explicitly in NRTidalv2 paper https://arxiv.org/abs/1905.06011
+    spin-induced hexadecapole moment based on Yagi & Yunes [Yagi2023]_.
 
     Args:
         qm_def (float): The spin-induced quadrupole coefficient (CES2).
@@ -269,7 +238,7 @@ def UniversalRelationSpinInducedHexadecupoleVSSpinInducedQuadrupole(qm_def):
 
 def UniversalRelationMomentOfInertiaVSlambda2Tidal(lambda2):
     """
-    Eq. (15) with coeffs from 1st row of Table I of https://arxiv.org/pdf/1608.02582
+    Eq. (15) with coeffs from 1st row of Table I of [Yagi2023]_.
     Gives the moment of inertia I of a neutron star. It is a
     function the dimensionless l=2 tidal deformability: lambda2bar = 2/3 k2 / C^5.
     Compared to NR for 1 <= lambda2bar <= 10^4
@@ -302,7 +271,8 @@ def SimpleTransitionFunction(x, cutoff=0.9):
 
 def UniversalRelationSpinShiftomega02VSlambda2Tidal(lambda2, spin, omega02):
     """
-    Eq. (5.7) of http://arxiv.org/abs/2103.06100
+    Eq. (4) of [Krueger2020]_.
+
     Gives the spin shift due to the Coriolis force of a neutron star. It is a
     function the dimensionless l=2 tidal deformability: lambda2bar = 2/3 k2 / C^5,
     of the spin and of the f-mode frequency. The rotation frequency of the star is
@@ -321,61 +291,25 @@ def UniversalRelationSpinShiftomega02VSlambda2Tidal(lambda2, spin, omega02):
     Returns:
         float: The shift of the f-mode angular frequency, in units of 1/M_{NS}.
     """
-    # I = UniversalRelationMomentOfInertiaVSlambda2Tidal(lambda2)
-    # spinshift = 3/2 * spin/I # 2*pi * (0.22 + 0.192)/2
-    # return omega02 * SimpleTransitionFunction(spinshift/omega02)
 
     a1 = [-0.193, 0.220]
     a2 = [-0.0294, -0.0170]
     Omega = OmegaVSChi(lambda2, spin)
-    # print(Omega)
 
-    # I = UniversalRelationMomentOfInertiaVSlambda2Tidal(lambda2)
-    # Omega = spin/I # * 2*np.pi# Note that we need to compute the ratio
-    # omega_02 / Omega
     i = int((1 + np.sign(spin)) / 2)
     ratio = np.abs((Omega / omega02 * 2 * np.pi))
     return omega02 * SimpleTransitionFunction(ratio * (a1[i] + a2[i] * ratio))
 
 
-def UniversalRelationSpinShiftomega02VSlambda2Tidalv2(lambda2, spin, omega02):
-    """
-    Eq. (5.7) of http://arxiv.org/abs/2103.06100
-    Gives the spin shift due to the Coriolis force of a neutron star. It is a
-    function the dimensionless l=2 tidal deformability: lambda2bar = 2/3 k2 / C^5.
-    We set its absolute value to be <= 0.9 times the f-mode frequency, as the model
-    develops unphysical poles otherwise due to this simplified universal relation.
-
-    Not used by SEOBNRv5THM, which uses
-    :py:func:`UniversalRelationSpinShiftomega02VSlambda2Tidal`.
-
-    Args:
-        lambda2 (float): The quadrupolar tidal deformability.
-        spin (float): The dimensionless spin of the star.
-        omega02 (float): The l=2 f-mode angular frequency M_{NS}omega_{02}.
-
-    Returns:
-        float: The shift of the f-mode angular frequency, in units of 1/M_{NS}.
-    """
-    # I = UniversalRelationMomentOfInertiaVSlambda2Tidal(lambda2)
-    # spinshift = 3/2 * spin/I # 2*pi * (0.22 + 0.192)/2
-    # return omega02 * SimpleTransitionFunction(spinshift/omega02)
-
-    a1 = [0.517, -0.235]
-    a2 = [-0.542, -0.491]
-    _val_I = UniversalRelationMomentOfInertiaVSlambda2Tidal(lambda2)
-    Omega = spin / _val_I * 2 * np.pi
-    i = int((1 + np.sign(Omega)) / 2)
-    ratio = np.abs((Omega / omega02))
-    return omega02 * SimpleTransitionFunction(ratio * (a1[i] + a2[i] * ratio))
-
-
 def UniversalRelationSpinShiftomega03VSlambda2Tidal(lambda2, spin, omega03):
     """
-    Eq. (5.8) of http://arxiv.org/abs/2103.06100
-    Gives the spin shift of the l=3 f-mode due to the Coriolis force of a neutron star.
+    Eq. (5.8) of [Steinhoff2022]_
+    Gives the spin shift of the l=3 f-mode due to the Coriolis force of a neutron star,
+    5/2 Omega, linear in the angular rotation frequency Omega of the star.
     It is a function the dimensionless l=2 tidal deformability: lambda2bar = 2/3 k2 / C^5,
-    of the spin and of the f-mode frequency.
+    of the spin and of the f-mode frequency. As for the l=2 shift, the rotation
+    frequency of the star is computed from its spin with :py:func:`OmegaVSChi`, i.e.
+    with the moment of inertia of the rotating star.
     We set its absolute value to be <= 0.9 times the f-mode frequency, as the model
     develops unphysical poles otherwise due to this simplified universal relation.
 
@@ -387,11 +321,9 @@ def UniversalRelationSpinShiftomega03VSlambda2Tidal(lambda2, spin, omega03):
     Returns:
         float: The shift of the f-mode angular frequency, in units of 1/M_{NS}.
     """
-    _val_I = UniversalRelationMomentOfInertiaVSlambda2Tidal(lambda2)
-    spinshift = 5 / 2 * spin / _val_I
-    # Omega = OmegaVSChi(lambda2, spin)
-    # spinshift = 5/2 * Omega
-    # print(spinshift/omega03)
+    # OmegaVSChi returns abs(Omega), the shift takes the sign of the spin
+    Omega = math.copysign(OmegaVSChi(lambda2, spin), spin)
+    spinshift = 5 / 2 * Omega
     return omega03 * SimpleTransitionFunction(spinshift / omega03)
 
 
@@ -416,9 +348,8 @@ def OmegaKeplerian(C):
 
 def Compactness(lambda2bar):
     """
-    Eq. (D4) of https://arxiv.org/pdf/2009.08467
     Gives the compactness C as a function of the quadrupolar tidal deformability, as the
-    relation of Eq. (78) of Yagi & Yunes arxiv:1608.02582, continued linearly to the
+    relation of Eq. (78) of Yagi & Yunes [Yagi2023]_, continued linearly to the
     black-hole value C = 1/2 below lambda2bar = 1.
 
     Args:
@@ -427,7 +358,6 @@ def Compactness(lambda2bar):
     Returns:
         float: The compactness C = M_{NS}/R.
     """
-    # return np.poly1d([0.3616998, -0.0354818, 0.0006193849][::-1])(np.log(lambda2bar)) # Gamba Eq. (D4)
     if lambda2bar < 1:
         return 0.5 - lambda2bar * (0.5 - 0.360)
     return np.poly1d([0.360, -0.0355, 0.000705][::-1])(
@@ -435,21 +365,9 @@ def Compactness(lambda2bar):
     )  # YY Eq. (78)
 
 
-def Radius(C):
-    """Radius of a star of compactness C, in units of its mass. Not used by SEOBNRv5THM.
-
-    Args:
-        C (float): The compactness.
-
-    Returns:
-        float: R / M_{NS} = 1/C.
-    """
-    return 1.0 / C
-
-
 def KeplerianMomentOfInertia(I_star, C):
     """
-    Eq. (4) of https://arxiv.org/pdf/2309.05643
+    Eq. (4) of [Krueger2024]_.
     Gives the moment of inertia of a star rotating at the Keplerian frequency.
 
     Args:
@@ -459,14 +377,19 @@ def KeplerianMomentOfInertia(I_star, C):
     Returns:
         float: The dimensionless moment of inertia at the Keplerian frequency.
     """
-    return np.exp(
-        np.poly1d([-2.661, 0.0, -0.6221, 0.03786, 0.01445][::-1])(np.log(I_star * C**3))
-    ) / C ** (6)
+    return (
+        np.exp(
+            np.poly1d([-2.661, 0.0, -0.6221, 0.03786, 0.01445][::-1])(
+                np.log(I_star * C**3)
+            )
+        )
+        / C**6
+    )
 
 
 def FractionalSpinningMomentOfInertia(Om_n):
     """
-    Eq. (1) of https://arxiv.org/pdf/2309.05643
+    Eq. (1) of [Krueger2024]_.
     Gives the fractional increase of the moment of inertia with the rotation frequency.
 
     Args:
@@ -480,7 +403,7 @@ def FractionalSpinningMomentOfInertia(Om_n):
 
 def SpinningMomentOfInertia(I_star, I_K, Om_n):
     """
-    Eq. (2) of https://arxiv.org/pdf/2309.05643
+    Eq. (2) of [Krueger2024]_.
     Gives the moment of inertia of a rotating star.
 
     Args:
@@ -494,36 +417,6 @@ def SpinningMomentOfInertia(I_star, I_K, Om_n):
     return I_star + (I_K - I_star) * FractionalSpinningMomentOfInertia(Om_n)
 
 
-def chiVSLambda2(lambda2bar, Omega):
-    """Dimensionless spin of a star with the quadrupolar tidal deformability lambda2bar
-    rotating at the angular frequency Omega, chi = I(Omega) Omega, from the relations
-    above. Rotation frequencies above the Keplerian one are capped there (with a printed
-    warning). Not used by SEOBNRv5THM.
-
-    Args:
-        lambda2bar (float): The quadrupolar tidal deformability.
-        Omega (float): The angular frequency of the star, in units of 1/M_{NS}.
-
-    Returns:
-        float: The dimensionless spin chi.
-    """
-    I_star = UniversalRelationMomentOfInertiaVSlambda2Tidal(lambda2bar)
-    C = Compactness(lambda2bar)
-    I_K = KeplerianMomentOfInertia(I_star, C)
-    Om_K = OmegaKeplerian(C)
-
-    Om_n = Omega / Om_K
-    # print(Om_n)
-    if Om_n >= 1.0:
-        print(
-            f"Neutron star is spinning faster than Keplerian limit: {Omega} > {Om_K} M. \n"
-            "f-mode resonance might be wrong."
-        )
-        Om_n = 1.0
-
-    return SpinningMomentOfInertia(I_star, I_K, Om_n) * Omega
-
-
 def OmegaVSChi(lambda2bar, chi):
     """Angular frequency of a star with the quadrupolar tidal deformability lambda2bar
     and dimensionless spin chi, obtained by solving abs(chi) = I(Omega) Omega with the
@@ -535,7 +428,7 @@ def OmegaVSChi(lambda2bar, chi):
         chi (float): The dimensionless spin of the star.
 
     Returns:
-        float: The angular frequency Omega of the star, in units of 1/M_{NS}.
+        float: The angular frequency abs(Omega) of the star, in units of 1/M_{NS}.
     """
     if lambda2bar < 1:
         lambda2bar = 1.0
@@ -550,34 +443,6 @@ def OmegaVSChi(lambda2bar, chi):
         return chi_abs - SpinningMomentOfInertia(I_star, I_K, Om / Om_K) * Om
 
     return fsolve(FindCorrectOmega, chi / I_star)[0]
-
-
-def MomentOfInertia(lambda2bar, chi):
-    """Dimensionless moment of inertia of a star with the quadrupolar tidal
-    deformability lambda2bar and dimensionless spin chi, at the angular frequency of
-    :py:func:`OmegaVSChi`. Not used by SEOBNRv5THM.
-
-    Args:
-        lambda2bar (float): The quadrupolar tidal deformability.
-        chi (float): The dimensionless spin of the star.
-
-    Returns:
-        float: The dimensionless moment of inertia I / M_{NS}^3.
-    """
-    if lambda2bar < 1:
-        lambda2bar = 1.0
-    I_star = UniversalRelationMomentOfInertiaVSlambda2Tidal(lambda2bar)
-    C = Compactness(lambda2bar)
-    I_K = KeplerianMomentOfInertia(I_star, C)
-    Om_K = OmegaKeplerian(C)
-    chi_abs = np.abs(chi)
-
-    def FindCorrectOmega(Om):
-        """Residual of chi = I(Omega) Omega, zero at the solution."""
-        return chi_abs - SpinningMomentOfInertia(I_star, I_K, Om / Om_K) * Om
-
-    Om = fsolve(FindCorrectOmega, chi / I_star)[0]
-    return SpinningMomentOfInertia(I_star, I_K, Om / Om_K)
 
 
 #
