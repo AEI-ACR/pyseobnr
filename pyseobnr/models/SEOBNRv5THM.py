@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import re
+import warnings
 from copy import deepcopy
 from typing import Any, Callable, Final
 
@@ -795,6 +796,24 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
             self.CES22 = 1.0
             self.CBS32 = 1.0
             self.CES42 = 1.0
+
+        # additional checks
+        for omega_v in 2, 3:
+            for tidal_v in 1, 2:
+                current_spin_shift = f"spinshiftomega{omega_v:02}Tidal{tidal_v}"
+                current_omega = f"omega{omega_v:02}Tidal{tidal_v}"
+                if (
+                    getattr(self, current_omega) != 0
+                    and abs(
+                        getattr(self, current_spin_shift) / getattr(self, current_omega)
+                    )
+                    > 0.9
+                ):
+                    warnings.warn(
+                        f"{current_spin_shift}/{current_omega} > 0.9: the waveform"
+                        " generation can fail and is not supported"
+                    )
+
         return
 
     def _set_H_coeffs(self):  # noqa: N806
