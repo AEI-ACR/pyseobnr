@@ -59,10 +59,10 @@ cpdef void compute_rho_coeffs(
     double[:, :, :] f_coeffs,
     double complex[:, :, :] f_coeffs_vh,
     bint extra_PN_terms,
-    bint extra_tidal_terms,  # = *
-    TidalParams tidal_params,  # = *
-    double X_1,  # = 0,
-    double X_2,  # = 0,
+    bint extra_tidal_terms,
+    TidalParams tidal_params,
+    double X_1,
+    double X_2,
 )
 
 cdef double complex compute_rholm_single(

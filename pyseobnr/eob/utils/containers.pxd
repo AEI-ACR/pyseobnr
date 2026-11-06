@@ -93,7 +93,6 @@ cdef class FluxParams:
     # Include more PN information than in SEOBNRv4HM
     cdef public bint extra_PN_terms
     cdef public bint extra_tidal_terms
-    cdef public bint dynamic_mode_flux
 
     # Number of PN orders actually summed for this model: PN_limit_default for
     # non-tidal models, PN_limit_max for tidal ones. The coefficient arrays are
@@ -175,6 +174,8 @@ cdef class EOBParams:
 
     cdef public TidalParams tidal_params
     """
-    Some documentation to expand
-    """
+    Parameters for the THM model, ``None`` for non
+    tidal models.
 
+        :type: :py:class:`.TidalParams`
+    """

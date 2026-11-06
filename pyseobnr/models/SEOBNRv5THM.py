@@ -171,9 +171,8 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
             (reference frequency in Hz), ``lmax``, ``lmax_nyquist``, ``PA_order``,
             ``tol_PA``, ``rtol_ode``, ``atol_ode``, ``step_back``, ``DeltaT`` (overrides
             the NR-calibrated time between the reference point and the merger),
-            ``tau_phase``, ``extra_PN_terms``, ``extra_tidal_terms``,
-            ``dynamic_mode_flux`` and, for the frequency-domain version,
-            ``stationary_phase_approximation``, ``frequency_array`` and
+            ``tau_phase``, ``extra_PN_terms``, ``extra_tidal_terms`` and, for the
+            frequency-domain version, ``stationary_phase_approximation``, ``frequency_array`` and
             ``conditioning_tapers``.
         :param lambda2Tidal1: Quadrupolar adiabatic tidal deformability of the primary,
             :math:`\\Lambda_{2} = \\frac{2}{3} k_2 C^{-5}` with Love number :math:`k_2`
@@ -510,9 +509,9 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
         Re-initialize all parameters to make sure everything is reset.
 
         The EOB parameters are created with the tidal parameters
-        (``tidal_model=True``), and the flux options ``extra_PN_terms``,
-        ``extra_tidal_terms`` (tidal contributions to the modes and the flux) and
-        ``dynamic_mode_flux`` are read from the settings.
+        (``tidal_model=True``), and the flux options ``extra_PN_terms`` and
+        ``extra_tidal_terms`` (tidal contributions to the modes and the flux)
+        are read from the settings.
         """
         assert eob_pars is None
         super()._initialize_params(
@@ -532,9 +531,6 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
         )
         self.eob_pars.flux_params.extra_tidal_terms = self.settings.get(
             "extra_tidal_terms", True
-        )
-        self.eob_pars.flux_params.dynamic_mode_flux = self.settings.get(
-            "dynamic_mode_flux", False
         )
 
     def _validate_convention_parameters(self) -> None:
