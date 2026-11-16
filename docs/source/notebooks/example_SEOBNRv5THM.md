@@ -33,7 +33,7 @@ import numpy as np
 
 The following demonstrates how to use the internal SEOBNRv5THM waveform generator. It takes in parameters in geometric units and returns results in geometric units as well. It also gives access to things beyond the waveform modes, such as the dynamics.
 
-In addition to the mass ratio, the spins and the starting frequency, the model takes the dimensionless quadrupolar tidal deformabilities $\Lambda_2^{(i)} = \frac{2}{3} k_2^{(i)} / C_i^5$ of the two stars, `lambda2Tidal1` and `lambda2Tidal2`, where $k_2^{(i)}$ is the Love number and $C_i$ the compactness of star $i$. A vanishing deformability describes a black hole.
+In addition to the mass ratio, the spins and the starting frequency, the model takes the dimensionless quadrupolar tidal deformabilities $\Lambda_2^{(i)} = \frac{2}{3} k_2^{(i)} / C_i^5$ of the two stars, `lambda2Tidal1` and `lambda2Tidal2`, where $k_2^{(i)}$ is the Love number and $C_i$ the compactness of star $i$. A vanishing deformability describes a black hole. Negative deformabilities raise an error unless the setting `allow_negative_tides` is `True`, e.g. to probe the black-hole limit from both sides.
 
 ```{code-cell} ipython3
 import warnings
@@ -199,7 +199,7 @@ print(f"CES41 = {ur.UniversalRelationSpinInducedHexadecapoleVSSpinInducedQuadrup
 
 Each of these parameters can be given explicitly in the settings dictionary, which overrides the quasi-universal relation. For instance, setting the f-mode frequencies and their spin-induced shifts to zero switches off the dynamical tides, leaving only adiabatic tides. The settings `spinshift=False` and `spinmultipoles=False` switch off the spin-induced shifts of the f-mode frequencies and the spin-induced multipoles of the stars.
 
-Parameters given for a star with vanishing `lambda2Tidal` are ignored, as it is treated as a black hole.
+A body with vanishing `lambda2Tidal` is treated as a black hole: no quasi-universal relation is used for it, and the parameters that are not given take their black-hole values.
 
 ```{code-cell} ipython3
 settings = dict(

@@ -254,8 +254,10 @@ def generate_modes_opt(
             By default (if set to ``None``) they are determined from ``lambda2Tidal1`` /
             ``lambda2Tidal2`` via quasi-universal relations, but each may be
             overridden by adding it to ``settings``. All are dimensionless and in units
-            of the mass of the respective body, and all are ignored for a body with
-            vanishing ``lambda2Tidal`` (black hole). See
+            of the mass of the respective body. For a body with vanishing
+            ``lambda2Tidal`` (black hole) those not given take their black-hole values.
+            Negative tidal deformabilities need the setting
+            ``allow_negative_tides=True``. See
             :py:class:`~pyseobnr.models.SEOBNRv5THM.SEOBNRv5THM_opt` for details.
 
             * ``omega02Tidal{1,2}`` -- angular frequency of the quadrupolar f-mode of
@@ -455,6 +457,7 @@ _default_params_LVK: Final = {
     "CBS32": None,
     "CES41": None,
     "CES42": None,
+    "allow_negative_tides": False,
     "distance": 100.0,
     "inclination": 0.0,
     "phi_ref": 0.0,
@@ -718,11 +721,13 @@ class GenerateWaveform:
         lambda2Tidal1=0. :
             Dimensionless quadrupolar adiabatic tidal deformability of the primary,
             :math:`\\Lambda_2 = \\frac{2}{3} k_2 C^{-5}` (0 for a black hole, in which
-            case all other tidal parameters of the primary are ignored)
+            case the other tidal parameters of the primary that are not given take
+            their black-hole values; negative values need ``allow_negative_tides``)
         lambda2Tidal2=0. :
             Dimensionless quadrupolar adiabatic tidal deformability of the secondary
-            (0 for a black hole, in which case all other tidal parameters of the
-            secondary are ignored)
+            (0 for a black hole, in which case the other tidal parameters of the
+            secondary that are not given take their black-hole values; negative values
+            need ``allow_negative_tides``)
         omega02Tidal1=None :
             Angular frequency of the quadrupolar f-mode of the non-rotating primary in
             units of 1/m1, None for determination via quasi-universal relation, 0. for
@@ -777,6 +782,12 @@ class GenerateWaveform:
         CES42=None :
             Spin-induced hexadecapole coefficient (C_ES4) of the secondary,
             None for determination via quasi-universal relation, 1. for the black-hole value
+        allow_negative_tides=False :
+            Accept negative tidal deformabilities ``lambda2Tidal{1,2}`` and
+            ``lambda3Tidal{1,2}``, which otherwise raise a ``ValueError``. A body with
+            negative ``lambda2Tidal`` gets no quasi-universal relation: its other tidal
+            parameters take their black-hole values unless they are given. The model is
+            calibrated to numerical relativity only for non-negative deformabilities.
         str context:
             if set, modifies the default settings to the ones of that specific context.
             Currently the only supported context is ``LVK``, which is also the default.
@@ -948,7 +959,7 @@ class GenerateWaveform:
                 raise ValueError(f"{param} has to be an integer number!")
 
         # Only boolean parameters
-        for param in ["postadiabatic"]:
+        for param in ["postadiabatic", "allow_negative_tides"]:
             if param in parameters and (not isinstance(parameters[param], bool)):
                 raise ValueError(f"{param} has to be a boolean!")
 
@@ -1489,6 +1500,7 @@ class GenerateWaveform:
         if approx == "SEOBNRv5THM":
             for _key in _EXTRA_TIDAL_SETTINGS:
                 settings[_key] = self.parameters[_key]
+            settings["allow_negative_tides"] = self.parameters["allow_negative_tides"]
 
         times, h, self._model = generate_modes_opt(
             q,

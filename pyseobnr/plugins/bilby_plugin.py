@@ -84,6 +84,8 @@ def SEOBNRv5_binary_neutron_star(
         - maximum_frequency
         - catch_waveform_errors
         - pn_amplitude_order
+        - allow_negative_tides: accept negative lambda_1 and lambda_2 (default
+          False: they raise a ValueError, also with catch_waveform_errors)
         - mode_array:
           Activate a specific mode array and evaluate the model using those
           modes only.  e.g. waveform_arguments =
@@ -152,6 +154,7 @@ def SEOBNRv5_binary_neutron_star(
         mass2=mass_2,
         lambda2Tidal1=lambda_1,
         lambda2Tidal2=lambda_2,
+        allow_negative_tides=kwargs.get("allow_negative_tides", False),
         spin1x=spin_1x,
         spin1y=spin_1y,
         spin1z=spin_1z,

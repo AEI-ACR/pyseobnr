@@ -104,7 +104,8 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
     Matter parameters that are not given are computed from the quadrupolar tidal
     deformabilities through quasi-universal relations
     (:py:mod:`pyseobnr.eob.utils.universal_relations`). A body with vanishing tidal
-    deformability is treated as a black hole.
+    deformability is treated as a black hole. Negative tidal deformabilities are only
+    accepted with the setting ``allow_negative_tides``.
 
     The model is described in [Haberland2025]_; its frequency-domain version (stationary
     phase approximation combined with an FFT of the late inspiral and merger, used when
@@ -149,8 +150,10 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
         (:py:mod:`pyseobnr.eob.utils.universal_relations`), see
         :py:meth:`_apply_universal_relations`.
         If ``lambda2Tidal1`` (``lambda2Tidal2``) is 0, the primary (secondary) is a black
-        hole: all its other matter parameters are then set to their black-hole values and
-        the values passed for them are ignored.
+        hole: its other matter parameters take their black-hole values unless they are
+        given. Negative tidal deformabilities raise a ``ValueError`` unless the setting
+        ``allow_negative_tides`` is ``True``; a body with negative ``lambda2Tidal`` is
+        then treated like a black hole with that deformability.
 
         :param q: Mass ratio :math:`m_1/m_2 \\ge 1`.
         :param chi_1: Dimensionless z-component of the primary spin.
@@ -168,7 +171,8 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
             (time spacing in seconds), ``postadiabatic`` (``True``), ``return_modes``
             (``[(2, 2), (2, 1), (3, 3), (4, 4)]``), ``spinshift`` and ``spinmultipoles``
             (``True``, include the spin-induced shifts of the f-mode frequencies and the
-            spin-induced multipoles). Other keys read by the model include ``f_ref``
+            spin-induced multipoles), ``allow_negative_tides`` (``False``, accept
+            negative tidal deformabilities). Other keys read by the model include ``f_ref``
             (reference frequency in Hz), ``lmax``, ``lmax_nyquist``, ``PA_order``,
             ``tol_PA``, ``rtol_ode``, ``atol_ode``, ``step_back``, ``DeltaT`` (overrides
             the NR-calibrated time between the reference point and the merger),
@@ -177,7 +181,8 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
             ``conditioning_tapers``.
         :param lambda2Tidal1: Quadrupolar adiabatic tidal deformability of the primary,
             :math:`\\Lambda_{2} = \\frac{2}{3} k_2 C^{-5}` with Love number :math:`k_2`
-            and compactness :math:`C`. 0 for a black hole.
+            and compactness :math:`C`. 0 for a black hole; negative values need the
+            setting ``allow_negative_tides``.
         :param lambda2Tidal2: Quadrupolar adiabatic tidal deformability of the secondary,
             as ``lambda2Tidal1``.
         :param omega02Tidal1: Angular frequency :math:`m_1 \\omega_{02}` of the quadrupolar
@@ -487,6 +492,8 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
           (``True``); if ``False`` they are set to 0,
         * ``spinmultipoles``: include the spin-induced multipoles of the neutron stars
           (``True``); if ``False`` their coefficients are set to the black-hole value 1,
+        * ``allow_negative_tides``: accept negative tidal deformabilities
+          ``lambda2Tidal`` and ``lambda3Tidal`` (``False``: they raise a ``ValueError``),
         * ``debug`` and ``use_nqcs`` are not used by this model.
 
         :returns: the dictionary of default settings.
@@ -501,6 +508,7 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
             use_nqcs=True,  # Use NQCs?
             spinshift=True,  # Use spinshift in keff?
             spinmultipoles=True,
+            allow_negative_tides=False,
         )
         return settings
 
@@ -648,11 +656,28 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
           :py:func:`~pyseobnr.eob.utils.universal_relations.UniversalRelationSpinInducedHexadecapoleVSSpinInducedQuadrupole`).
 
         Each relation uses the values of the previous lines, whether given or computed.
-        A body with ``lambda2Tidal = 0`` is a black hole: its f-mode frequencies, their
-        shifts and its octupolar deformability are set to 0 and its spin-induced
-        multipole coefficients to 1, regardless of the values passed. The parameters are
-        stored as attributes, still normalized by the mass of each body.
+        A body with ``lambda2Tidal = 0`` is a black hole, and a body with negative
+        ``lambda2Tidal`` is no neutron star either: no relation is used for them, the
+        parameters that are not given take their black-hole values (0 for the f-mode
+        frequencies, their shifts and the octupolar deformability, 1 for the
+        spin-induced multipole coefficients). Negative ``lambda2Tidal`` or
+        ``lambda3Tidal`` raise a ``ValueError`` unless the setting
+        ``allow_negative_tides`` is ``True``. The parameters are stored as attributes,
+        still normalized by the mass of each body.
         """
+
+        if not self.settings["allow_negative_tides"]:
+            for name, value in (
+                ("lambda2Tidal1", lambda2Tidal1),
+                ("lambda2Tidal2", lambda2Tidal2),
+                ("lambda3Tidal1", lambda3Tidal1),
+                ("lambda3Tidal2", lambda3Tidal2),
+            ):
+                if value is not None and value < 0.0:
+                    raise ValueError(
+                        f"{name} = {value} is negative. Negative tidal deformabilities "
+                        "are only accepted with the setting allow_negative_tides=True."
+                    )
 
         self.lambda2Tidal1 = lambda2Tidal1
         self.lambda2Tidal2 = lambda2Tidal2
@@ -719,14 +744,20 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
             else:
                 self.CES41 = CES41
         else:
-            self.omega02Tidal1 = 0.0
-            self.spinshiftomega02Tidal1 = 0.0
-            self.lambda3Tidal1 = 0.0
-            self.omega03Tidal1 = 0.0
-            self.spinshiftomega03Tidal1 = 0.0
-            self.CES21 = 1.0
-            self.CBS31 = 1.0
-            self.CES41 = 1.0
+            # Black hole or negative deformability: no quasi-universal relations,
+            # black-hole values for the parameters that are not given
+            self.omega02Tidal1 = 0.0 if omega02Tidal1 is None else omega02Tidal1
+            self.spinshiftomega02Tidal1 = (
+                0.0 if spinshiftomega02Tidal1 is None else spinshiftomega02Tidal1
+            )
+            self.lambda3Tidal1 = 0.0 if lambda3Tidal1 is None else lambda3Tidal1
+            self.omega03Tidal1 = 0.0 if omega03Tidal1 is None else omega03Tidal1
+            self.spinshiftomega03Tidal1 = (
+                0.0 if spinshiftomega03Tidal1 is None else spinshiftomega03Tidal1
+            )
+            self.CES21 = 1.0 if CES21 is None else CES21
+            self.CBS31 = 1.0 if CBS31 is None else CBS31
+            self.CES41 = 1.0 if CES41 is None else CES41
 
         if lambda2Tidal2 > 0.0:
             if omega02Tidal2 is None:
@@ -789,14 +820,18 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
             else:
                 self.CES42 = CES42
         else:
-            self.omega02Tidal2 = 0.0
-            self.spinshiftomega02Tidal2 = 0.0
-            self.lambda3Tidal2 = 0.0
-            self.omega03Tidal2 = 0.0
-            self.spinshiftomega03Tidal2 = 0.0
-            self.CES22 = 1.0
-            self.CBS32 = 1.0
-            self.CES42 = 1.0
+            self.omega02Tidal2 = 0.0 if omega02Tidal2 is None else omega02Tidal2
+            self.spinshiftomega02Tidal2 = (
+                0.0 if spinshiftomega02Tidal2 is None else spinshiftomega02Tidal2
+            )
+            self.lambda3Tidal2 = 0.0 if lambda3Tidal2 is None else lambda3Tidal2
+            self.omega03Tidal2 = 0.0 if omega03Tidal2 is None else omega03Tidal2
+            self.spinshiftomega03Tidal2 = (
+                0.0 if spinshiftomega03Tidal2 is None else spinshiftomega03Tidal2
+            )
+            self.CES22 = 1.0 if CES22 is None else CES22
+            self.CBS32 = 1.0 if CBS32 is None else CBS32
+            self.CES42 = 1.0 if CES42 is None else CES42
 
         # additional checks
         for omega_v in 2, 3:
@@ -977,7 +1012,10 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
                         "Internal function call failed: Input domain error. f_ref is larger than the highest "
                         "frequency in the inspiral!"
                     )
-                    raise ValueError
+                    raise ValueError(
+                        "Internal function call failed: Input domain error. f_ref is larger than the highest "
+                        "frequency in the inspiral!"
+                    )
                 # f_ref is first reached between the two dynamics samples around the
                 # first sign change of f_22 - f_ref; the spline is solved there with
                 # Brent's method (f_22 - f_ref, not its absolute value, is smooth)
@@ -990,7 +1028,9 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
                     logger.error(
                         "Failed to find the time corresponding to requested f_ref."
                     )
-                    raise ValueError
+                    raise ValueError(
+                        "Failed to find the time corresponding to requested f_ref."
+                    )
                 i_ref = crossings[0]
                 t_correct = brentq(
                     lambda x: intrp(x) - self.f_ref,
@@ -1396,16 +1436,10 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
                     self.success = True
 
         except Exception as e:
-            logger.exception(e)
-
             logger.error(
                 f"Waveform generation failed for q={self.q},chi_1={self.chi_1},"
-                f"chi_2={self.chi_2},omega0={self.omega0},lambda1={self.lambda2Tidal1},"
-                f"lambda2={self.lambda2Tidal2}"
+                f"chi_2={self.chi_2},omega0={self.omega0},"
+                f"lambda1={self.lambda2Tidal1 / pow(self.m_1, 5):.15g},"
+                f"lambda2={self.lambda2Tidal2 / pow(self.m_2, 5):.15g}"
             )
-            raise ValueError(
-                f"Input domain error : Waveform generation failed for failed for q={self.q},"
-                f"chi_1={self.chi_1},"
-                f"chi_2={self.chi_2},omega0={self.omega0},lambda1={self.lambda2Tidal1},"
-                f"lambda2={self.lambda2Tidal2}"
-            )
+            raise e
