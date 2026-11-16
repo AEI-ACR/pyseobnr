@@ -444,7 +444,8 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
         # Check that the modes are valid, i.e. something we
         # can return
         self.max_ell_returned = self._validate_modes(settings)
-        self.lmax_nyquist = self.settings.get("lmax_nyquist", self.max_ell_returned)
+        # By default only the l = 2 modes are checked: the higher modes may be aliased
+        self.lmax_nyquist = self.settings.get("lmax_nyquist", 2)
         # Now deal with which mixed modes the user wants, if any
 
         # self.mixed_modes = [(3, 2), (4, 3)]
@@ -831,16 +832,23 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
 
     def _warn_if_merger_undersampled(self, f_resolved: float, resolved_by: str):
         """
-        Log a warning if the (2,2) merger frequency of the NR fit is above
-        ``f_resolved`` (in units of ``1/M``). The higher modes may be aliased.
+        Log a warning if a returned mode ``(l, m)`` with ``l <= lmax_nyquist`` merges
+        above ``f_resolved`` (in units of ``1/M``), as SEOBNRv5HM refuses a ringdown
+        above the Nyquist frequency. The merger frequency of a mode is ``m / 2`` times
+        the (2,2) merger frequency of the NR fit.
         """
-        f_merger = self.fits_dict["omega"] / (2 * np.pi)
+        modes = [mode for mode in self.return_modes if mode[0] <= self.lmax_nyquist]
+        if not modes:
+            return
+        ell, emm = max(modes, key=lambda mode: mode[1])
+        f_merger = emm / 2 * self.fits_dict["omega"] / (2 * np.pi)
         if f_merger > f_resolved:
             to_hz = 1.0 / (self.M * lal.MTSUN_SI)
             logger.warning(
-                f"The (2,2) mode merges at {f_merger * to_hz:.0f} Hz (NR fit), above "
-                f"{resolved_by} ({f_resolved * to_hz:.0f} Hz): the merger is aliased. "
-                "Decrease deltaT, or increase f_max in the frequency domain."
+                f"The ({ell},{emm}) mode merges at {f_merger * to_hz:.0f} Hz (NR fit), "
+                f"above {resolved_by} ({f_resolved * to_hz:.0f} Hz): the merger is "
+                "aliased. Decrease deltaT, increase f_max in the frequency domain, or "
+                "adjust lmax_nyquist (2 checks only the l = 2 modes, 1 disables it)."
             )
 
     def _evaluate_model(self):
