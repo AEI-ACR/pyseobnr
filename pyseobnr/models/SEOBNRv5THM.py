@@ -829,6 +829,20 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
         self.H.calibration_coeffs.a6 = a6_fit
         self.H.calibration_coeffs.dSO = dSO_fit
 
+    def _warn_if_merger_undersampled(self, f_resolved: float, resolved_by: str):
+        """
+        Log a warning if the (2,2) merger frequency of the NR fit is above
+        ``f_resolved`` (in units of ``1/M``). The higher modes may be aliased.
+        """
+        f_merger = self.fits_dict["omega"] / (2 * np.pi)
+        if f_merger > f_resolved:
+            to_hz = 1.0 / (self.M * lal.MTSUN_SI)
+            logger.warning(
+                f"The (2,2) mode merges at {f_merger * to_hz:.0f} Hz (NR fit), above "
+                f"{resolved_by} ({f_resolved * to_hz:.0f} Hz): the merger is aliased. "
+                "Decrease deltaT, or increase f_max in the frequency domain."
+            )
+
     def _evaluate_model(self):
         """
         Evaluation of the model.
@@ -1215,6 +1229,10 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
             hlms_joined = concatenate_modes(hlms_low, hlms_fine)
 
             if not self.settings.get("stationary_phase_approximation", False):
+                self._warn_if_merger_undersampled(
+                    self.f_nyquist, "the Nyquist frequency of the time step"
+                )
+
                 # Step 8: interpolate the modes onto the desired spacing
                 t_new = np.arange(dynamics[0, 0], dynamics[-1, 0], self.delta_T)
 
@@ -1283,6 +1301,12 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
                     self.success = True
 
                 else:
+                    # The Fourier transforms of the modes are complex: only content
+                    # above their sampling rate (2 f_nyquist) is aliased into the band
+                    self._warn_if_merger_undersampled(
+                        2 * self.f_nyquist, "the sampling rate of its Fourier transform"
+                    )
+
                     # Taper the start of the FFT of each mode over 500 M, or over
                     # its SPA support at the stop if longer (slowly chirping modes:
                     # a short taper leaks into the frequencies the FFT is used for)
