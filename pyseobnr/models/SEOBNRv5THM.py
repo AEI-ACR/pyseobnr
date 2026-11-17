@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import numbers
 import re
 import warnings
 from copy import deepcopy
@@ -259,6 +260,27 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
             self.BBH_NQCs = BBH_model.nqc_coeffs
             self.nqc_coeffs = BBH_model.nqc_coeffs
 
+        self._check_matter_parameters(
+            lambda2Tidal1=lambda2Tidal1,
+            lambda2Tidal2=lambda2Tidal2,
+            omega02Tidal1=omega02Tidal1,
+            omega02Tidal2=omega02Tidal2,
+            spinshiftomega02Tidal1=spinshiftomega02Tidal1,
+            spinshiftomega02Tidal2=spinshiftomega02Tidal2,
+            lambda3Tidal1=lambda3Tidal1,
+            lambda3Tidal2=lambda3Tidal2,
+            omega03Tidal1=omega03Tidal1,
+            omega03Tidal2=omega03Tidal2,
+            spinshiftomega03Tidal1=spinshiftomega03Tidal1,
+            spinshiftomega03Tidal2=spinshiftomega03Tidal2,
+            CES21=CES21,
+            CES22=CES22,
+            CBS31=CBS31,
+            CBS32=CBS32,
+            CES41=CES41,
+            CES42=CES42,
+        )
+
         # Using Universal relations if necessary
         self._apply_universal_relations(
             lambda2Tidal1,
@@ -319,6 +341,8 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
             self.CBS32 = 1.0
             self.CES41 = 1.0
             self.CES42 = 1.0
+
+        self._check_fmode_resonances()
 
         # Calculating the small parameter $\epsilon$ as in eq. 5a of
         # http://arxiv.org/abs/1812.08643 - there's no need to recompute it later
@@ -864,6 +888,57 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
 
         self.H.calibration_coeffs.a6 = a6_fit
         self.H.calibration_coeffs.dSO = dSO_fit
+
+    def _check_matter_parameters(self, **matter):
+        """
+        Raise a ``ValueError`` for a matter parameter that is not a finite real number
+        (``None`` selects the quasi-universal relation for all but ``lambda2Tidal``),
+        for a negative f-mode frequency and for a spin-induced multipole coefficient
+        that is not positive. The sign of the tidal deformabilities is checked in
+        :py:meth:`_apply_universal_relations`.
+        """
+        for name, value in matter.items():
+            if value is None and not name.startswith("lambda2Tidal"):
+                continue
+            if isinstance(value, bool) or not isinstance(value, numbers.Real):
+                raise ValueError(f"{name} = {value!r} is not a real number.")
+            if not np.isfinite(value):
+                raise ValueError(f"{name} = {value} is not finite.")
+            if name.startswith(("omega02Tidal", "omega03Tidal")) and value < 0.0:
+                raise ValueError(
+                    f"{name} = {value} is negative. f-mode frequencies are positive, "
+                    "or 0. for adiabatic tides."
+                )
+            if name.startswith(("CES2", "CBS3", "CES4")) and value <= 0.0:
+                raise ValueError(
+                    f"{name} = {value} is not positive. Spin-induced multipole "
+                    "coefficients are positive (1. for a black hole)."
+                )
+
+    def _check_fmode_resonances(self):
+        """
+        Raise a ``ValueError`` if a spin-shifted f-mode frequency is not positive, or if
+        an f-mode frequency of 0 (adiabatic tides) has a spin shift: the effective Love
+        numbers ignore that shift, but the f-mode resonance that limits the starting
+        frequency and the post-adiabatic dynamics would not.
+        """
+        for ell in (2, 3):
+            for body, mass in ((1, self.m_1), (2, self.m_2)):
+                # back from total-mass units to the units of the input
+                omega = getattr(self, f"omega0{ell}Tidal{body}") * mass
+                shift = getattr(self, f"spinshiftomega0{ell}Tidal{body}") * mass
+                if omega == 0.0 and shift != 0.0:
+                    raise ValueError(
+                        f"spinshiftomega0{ell}Tidal{body} = {shift:.6g}, but "
+                        f"omega0{ell}Tidal{body} = 0. (adiabatic tides) has no "
+                        "f-mode to shift."
+                    )
+                if omega > 0.0 and omega + shift <= 0.0:
+                    raise ValueError(
+                        f"The spin-shifted f-mode frequency omega0{ell}Tidal{body} + "
+                        f"spinshiftomega0{ell}Tidal{body} = {omega:.6g} + {shift:.6g} "
+                        "is not positive."
+                    )
 
     def _warn_if_merger_undersampled(self, f_resolved: float, resolved_by: str):
         """

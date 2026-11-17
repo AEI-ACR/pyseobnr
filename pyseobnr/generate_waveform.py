@@ -257,7 +257,10 @@ def generate_modes_opt(
             of the mass of the respective body. For a body with vanishing
             ``lambda2Tidal`` (black hole) those not given take their black-hole values.
             Negative tidal deformabilities need the setting
-            ``allow_negative_tides=True``. See
+            ``allow_negative_tides=True``. Values that are given must be finite real
+            numbers, the f-mode frequencies at least 0 and the ``C`` coefficients
+            positive; a spin shift needs a non-zero f-mode frequency, and the shifted
+            frequency ``omega0lTidal + spinshiftomega0lTidal`` must be positive. See
             :py:class:`~pyseobnr.models.SEOBNRv5THM.SEOBNRv5THM_opt` for details.
 
             * ``omega02Tidal{1,2}`` -- angular frequency of the quadrupolar f-mode of
