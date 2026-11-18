@@ -461,6 +461,9 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
         # Initialize the Hamiltonian
         self.H = H(self.eob_pars)
 
+        # validate some of the parameters as the settings have been set
+        self._validate_convention_parameters()
+
         self.settings["postadiabatic_type"] = self.settings.get(
             "postadiabatic_type", "analytic"
         )
@@ -533,6 +536,23 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
         self.eob_pars.flux_params.dynamic_mode_flux = self.settings.get(
             "dynamic_mode_flux", False
         )
+
+    def _validate_convention_parameters(self) -> None:
+        if self.settings.get(
+            "convention_coprecessing_phase22_set_to_0_at_reference_frequency", False
+        ):
+            raise ValueError(
+                "Convention 'convention_coprecessing_phase22_set_to_0_at_reference_frequency' "
+                "not supported by the model SEOBNRv5THM"
+            )
+
+        if self.settings.get(
+            "convention_t0_set_to_0_at_coprecessing_amplitude22_peak", False
+        ):
+            raise ValueError(
+                "Convention 'convention_t0_set_to_0_at_coprecessing_amplitude22_peak' "
+                "not supported by the model SEOBNRv5THM"
+            )
 
     def __call__(self):
         """

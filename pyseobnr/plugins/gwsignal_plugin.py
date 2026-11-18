@@ -44,7 +44,9 @@ class GWSignalPySEOBNRMixin:
         self.waveform_dict["distance"] = self.waveform_dict["distance"].to(Mpc)
         self.waveform_dict = self._strip_units(self.waveform_dict)
         self.waveform_dict["approximant"] = self.metadata["approximant"]
-        self.waveform_dict["f_ref"] = self.waveform_dict["f22_ref"]
+        self.waveform_dict["f_ref"] = self.waveform_dict.pop("f22_ref")
+        # not used by the quasi-circular models
+        self.waveform_dict.pop("meanPerAno", None)
 
         # Make sure to update the waveform dictionary with extra parameters
         self.waveform_dict.update(**parameters_extra)
@@ -170,7 +172,7 @@ class SEOBNRv5EHM(GWSignalPySEOBNRMixin, CompactBinaryCoalescenceGenerator):
         self.waveform_dict["distance"] = self.waveform_dict["distance"].to(Mpc)
         self.waveform_dict = self._strip_units(self.waveform_dict)
         self.waveform_dict["approximant"] = self.metadata["approximant"]
-        self.waveform_dict["f_ref"] = self.waveform_dict["f22_ref"]
+        self.waveform_dict["f_ref"] = self.waveform_dict.pop("f22_ref")
 
         # overriding of the function because of this
 
