@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import numbers
 import warnings
 from contextlib import contextmanager
@@ -28,8 +29,13 @@ SupportedApproximants = Literal[
     "SEOBNRv5HM",
     "SEOBNRv5PHM",
     "SEOBNRv5EHM",
-    "SEOBNRv5THM",  # "SEOBNRv5TPHM"
+    "SEOBNRv5THM",
 ]
+
+#: Indicates the context used for initializing the default parameters
+#:
+#: The default parameters are the ones not specified by the user.
+SupportedParameterContext = Literal["LVK"]
 
 
 def generate_prec_hpc_opt(
@@ -421,6 +427,142 @@ class _Conditioning2:
     textra: float
 
 
+#: Default values of the parameters in the ``LVK`` context
+_default_params_LVK: Final = {
+    "spin1x": 0.0,
+    "spin1y": 0.0,
+    "spin1z": 0.0,
+    "spin2x": 0.0,
+    "spin2y": 0.0,
+    "spin2z": 0.0,
+    "eccentricity": 0.0,
+    "anomaly_approximant": "Newtonian",
+    "lambda2Tidal1": 0.0,
+    "lambda2Tidal2": 0.0,
+    "omega02Tidal1": None,
+    "omega02Tidal2": None,
+    "spinshiftomega02Tidal1": None,
+    "spinshiftomega02Tidal2": None,
+    "lambda3Tidal1": None,
+    "lambda3Tidal2": None,
+    "omega03Tidal1": None,
+    "omega03Tidal2": None,
+    "spinshiftomega03Tidal1": None,
+    "spinshiftomega03Tidal2": None,
+    "CES21": None,
+    "CES22": None,
+    "CBS31": None,
+    "CBS32": None,
+    "CES41": None,
+    "CES42": None,
+    "distance": 100.0,
+    "inclination": 0.0,
+    "phi_ref": 0.0,
+    "f22_start": 20.0,
+    "deltaT": 1.0 / 2048.0,
+    "deltaF": 0.0,
+    "ModeArray": None,
+    "mode_array": None,
+    "approximant": "SEOBNRv5HM",
+    "conditioning": 2,
+    "polarizations_from_coprec": True,
+    "initial_conditions": "adiabatic",
+    "initial_conditions_postadiabatic_type": "analytic",
+    "postadiabatic": True,
+    "postadiabatic_type": "analytic",
+    "r_size_input": 12,
+    "dA_dict": {
+        "2,2": 0.0,
+        "2,1": 0.0,
+        "3,3": 0.0,
+        "3,2": 0.0,
+        "4,4": 0.0,
+        "4,3": 0.0,
+        "5,5": 0.0,
+    },
+    "dw_dict": {
+        "2,2": 0.0,
+        "2,1": 0.0,
+        "3,3": 0.0,
+        "3,2": 0.0,
+        "4,4": 0.0,
+        "4,3": 0.0,
+        "5,5": 0.0,
+    },
+    "dTpeak": 0.0,
+    "da6": 0.0,
+    "ddSO": 0.0,
+    "domega_dict": {
+        "2,2": 0.0,
+        "2,1": 0.0,
+        "3,3": 0.0,
+        "3,2": 0.0,
+        "4,4": 0.0,
+        "4,3": 0.0,
+        "5,5": 0.0,
+    },
+    "dtau_dict": {
+        "2,2": 0.0,
+        "2,1": 0.0,
+        "3,3": 0.0,
+        "3,2": 0.0,
+        "4,4": 0.0,
+        "4,3": 0.0,
+        "5,5": 0.0,
+    },
+    "tol_PA": 1e-11,
+    "rtol_ode": 1e-11,
+    "atol_ode": 1e-12,
+    "deltaT_sampling": False,
+    "omega_prec_deviation": True,
+    # enabled by logic when the approximant is the correct one
+    "enable_antisymmetric_modes": False,
+    # filled by logic depending on the user provided information
+    # "antisymmetric_modes": [(2, 2), (3, 3), (4, 4)],
+    # "antisymmetric_modes_hm": True,
+    "ivs_mrd": None,
+    "antisymmetric_fits_version": 240417,
+    "gwsignal_environment": False,
+    "convention_coprecessing_phase22_set_to_0_at_reference_frequency": False,
+    "convention_t0_set_to_0_at_coprecessing_amplitude22_peak": False,
+    "stationary_phase_approximation": False,
+}
+
+# Parameters that are supported but do not appear in ``_default_params_LVK``:
+# required inputs, frequency bounds that are derived/defaulted further
+# below, optional mode-selection settings, the eccentric-only parameters
+# defaulted in ``_validate_eccentricity_parameters`` and the inputs of the
+# SEOBNRv5THM stationary phase approximation path.
+# Check for future parameters
+_supported_extra_params: Final = {
+    "mass1",
+    "mass2",
+    "condition",
+    "f_ref",
+    "f_max",
+    "f_min",
+    "lmax",
+    "lmax_nyquist",
+    "return_coprec",
+    "coprecessing_modes_only",
+    "rel_anomaly",
+    "mean_anomaly",
+    "radial_anomaly_type",
+    "EccIC",
+    "t_backwards",
+    "secular_bwd_int",
+    "warning_bwd_int",
+    "warning_secular_bwd_int",
+    "antisymmetric_modes",
+    "antisymmetric_modes_hm",
+    "frequency_array",
+    "conditioning_tapers",
+}
+
+# Parameters that can be set but are ignored: those would not yield a warning
+_ignored_parameters: Final = {"longAscNodes"}
+
+
 class GenerateWaveform:
     """
     Class for generating modes, time-domain polarizations and frequency-domain
@@ -629,9 +771,14 @@ class GenerateWaveform:
         CES42=None :
             Spin-induced hexadecapole coefficient (C_ES4) of the secondary,
             None for determination via quasi-universal relation, 1. for the black-hole value
+        str context:
+            if set, modifies the default settings to the ones of that specific context.
+            Currently the only supported context is ``LVK``, which is also the default.
 
         Note
         ----
+        A parameter that is not recognised is ignored and yields a warning.
+
         The default modes are ``(2, 2)``, ``(2, 1)``, ``(3, 3)``, ``(3, 2)``,
         ``(4, 4)`` and ``(4, 3)``. In particular ``(5, 5)`` is not included
         and should be explicitly set through ``ModeArray``. For ``SEOBNRv5THM`` the
@@ -641,7 +788,7 @@ class GenerateWaveform:
 
         The tidal parameters are used only by ``SEOBNRv5THM``; they are dimensionless and
         normalized by the mass of the respective body. ``lambda1`` and ``lambda2`` (the
-        LAL names) are not recognized: use ``lambda2Tidal1`` and ``lambda2Tidal2``.
+        LAL names) are not recognized and yield a warning: use ``lambda2Tidal1`` and ``lambda2Tidal2``.
 
         All GR deviations default to 0.
         For the dictionaries ``domega_dict``, ``dA_dict``, ``dw_dict``, ``dtau_dict``,
@@ -660,6 +807,13 @@ class GenerateWaveform:
         """
 
         self.swap_masses: bool = False
+        # the dictionary of the caller is left untouched
+        parameters = dict(parameters)
+        self.context: SupportedParameterContext = parameters.pop("context", "LVK")
+        if self.context not in get_args(SupportedParameterContext):
+            raise ValueError(
+                f"Unrecognised context '{self.context}': must be {get_args(SupportedParameterContext)}."
+            )
         parameters = self._validate_parameters(parameters)
         parameters = self._validate_eccentricity_parameters(parameters=parameters)
         self.parameters: dict[str, Any] | None = parameters
@@ -701,118 +855,32 @@ class GenerateWaveform:
                 "only valid for systems with mass-ratio up to 100."
             )
 
-        default_params: Final = {
-            "spin1x": 0.0,
-            "spin1y": 0.0,
-            "spin1z": 0.0,
-            "spin2x": 0.0,
-            "spin2y": 0.0,
-            "spin2z": 0.0,
-            "eccentricity": 0.0,
-            "anomaly_approximant": "Newtonian",
-            "lambda2Tidal1": 0.0,
-            "lambda2Tidal2": 0.0,
-            "omega02Tidal1": None,
-            "omega02Tidal2": None,
-            "spinshiftomega02Tidal1": None,
-            "spinshiftomega02Tidal2": None,
-            "lambda3Tidal1": None,
-            "lambda3Tidal2": None,
-            "omega03Tidal1": None,
-            "omega03Tidal2": None,
-            "spinshiftomega03Tidal1": None,
-            "spinshiftomega03Tidal2": None,
-            "CES21": None,
-            "CES22": None,
-            "CBS31": None,
-            "CBS32": None,
-            "CES41": None,
-            "CES42": None,
-            "distance": 100.0,
-            "inclination": 0.0,
-            "phi_ref": 0.0,
-            "f22_start": 20.0,
-            "deltaT": 1.0 / 2048.0,
-            "deltaF": 0.0,
-            "ModeArray": None,
-            "mode_array": None,
-            "approximant": "SEOBNRv5HM",
-            "conditioning": 2,
-            "polarizations_from_coprec": True,
-            "initial_conditions": "adiabatic",
-            "initial_conditions_postadiabatic_type": "analytic",
-            "postadiabatic": True,
-            "postadiabatic_type": "analytic",
-            "r_size_input": 12,
-            "dA_dict": {
-                "2,2": 0.0,
-                "2,1": 0.0,
-                "3,3": 0.0,
-                "3,2": 0.0,
-                "4,4": 0.0,
-                "4,3": 0.0,
-                "5,5": 0.0,
-            },
-            "dw_dict": {
-                "2,2": 0.0,
-                "2,1": 0.0,
-                "3,3": 0.0,
-                "3,2": 0.0,
-                "4,4": 0.0,
-                "4,3": 0.0,
-                "5,5": 0.0,
-            },
-            "dTpeak": 0.0,
-            "da6": 0.0,
-            "ddSO": 0.0,
-            "domega_dict": {
-                "2,2": 0.0,
-                "2,1": 0.0,
-                "3,3": 0.0,
-                "3,2": 0.0,
-                "4,4": 0.0,
-                "4,3": 0.0,
-                "5,5": 0.0,
-            },
-            "dtau_dict": {
-                "2,2": 0.0,
-                "2,1": 0.0,
-                "3,3": 0.0,
-                "3,2": 0.0,
-                "4,4": 0.0,
-                "4,3": 0.0,
-                "5,5": 0.0,
-            },
-            "tol_PA": 1e-11,
-            "rtol_ode": 1e-11,
-            "atol_ode": 1e-12,
-            "deltaT_sampling": False,
-            "omega_prec_deviation": True,
-            # enabled by logic when the approximant is the correct one
-            "enable_antisymmetric_modes": False,
-            # filled by logic depending on the user provided information
-            # "antisymmetric_modes": [(2, 2), (3, 3), (4, 4)],
-            # "antisymmetric_modes_hm": True,
-            "ivs_mrd": None,
-            "antisymmetric_fits_version": 240417,
-            "gwsignal_environment": False,
-            "convention_coprecessing_phase22_set_to_0_at_reference_frequency": False,
-            "convention_t0_set_to_0_at_coprecessing_amplitude22_peak": False,
-            "stationary_phase_approximation": False,
-        }
+        # the nested dictionaries are not shared between instances
+        default_params: Final = copy.deepcopy(_default_params_LVK)
+
+        # add some logics to the default parameters that are specific to the
+        # approximant.
+        additional_default_params = {}
 
         if "approximant" in parameters:
             if parameters["approximant"] == "SEOBNRv5EHM":
-                if "postadiabatic" not in parameters:
-                    parameters["postadiabatic"] = False
-                if "conditioning" not in parameters:
-                    parameters["conditioning"] = 1
+                additional_default_params["postadiabatic"] = False
+                additional_default_params["conditioning"] = 1
+
             if parameters["approximant"] == "SEOBNRv5PHM":
-                if "enable_antisymmetric_modes" not in parameters:
-                    parameters["enable_antisymmetric_modes"] = True
+                additional_default_params["enable_antisymmetric_modes"] = True
+
+        unsupported_params = (parameters | additional_default_params).keys() - (
+            default_params.keys() | _supported_extra_params | _ignored_parameters
+        )
+        if unsupported_params:
+            warnings.warn(
+                "The following parameters are unsupported and will be ignored: "
+                f"{', '.join(sorted(unsupported_params))}."
+            )
 
         # Fills the provided parameters over the default ones
-        parameters = default_params | parameters
+        parameters = default_params | additional_default_params | parameters
 
         if "f_ref" not in parameters.keys():
             parameters["f_ref"] = parameters["f22_start"]
@@ -1005,6 +1073,19 @@ class GenerateWaveform:
                     f"{parameters['approximant']}."
                 )
 
+        # conventions not supported by all models
+        if parameters.get(
+            "convention_coprecessing_phase22_set_to_0_at_reference_frequency", False
+        ) or parameters.get(
+            "convention_t0_set_to_0_at_coprecessing_amplitude22_peak", False
+        ):
+            if parameters["approximant"] not in ["SEOBNRv5HM", "SEOBNRv5PHM"]:
+                raise ValueError(
+                    f"The approximant '{parameters['approximant']}' does not support the choice "
+                    "for a convention setting the phase of the 2,2 mode or "
+                    "the merger time at the peak of the 2,2 mode."
+                )
+
         if parameters.get("gwsignal_environment", False):
             if parameters.get("enable_antisymmetric_modes", False):
                 assert parameters["approximant"] == "SEOBNRv5PHM"
@@ -1146,26 +1227,6 @@ class GenerateWaveform:
                 raise ValueError(
                     "The approximant 'SEOBNRv5EHM' does not support the choice "
                     "for a reference frequency. Please, set 'f_ref' = 'f22_start'."
-                )
-
-            # LISA specific conventions: not supported at the moment.
-
-            if parameters[
-                "convention_coprecessing_phase22_set_to_0_at_reference_frequency"
-            ]:
-                raise ValueError(
-                    "The approximant 'SEOBNRv5EHM' does not support the choice "
-                    "for a convention setting the phase of the 2,2 mode."
-                )
-
-            # this normally is doable easily, but we are not supporting it at the moment.
-            # this is because convention_coprecessing_phase22_set_to_0_at_reference_frequency
-            # requires more thinking and discussions. If we do not support both at the same
-            # time, we should not support any of the settings.
-            if parameters["convention_t0_set_to_0_at_coprecessing_amplitude22_peak"]:
-                raise ValueError(
-                    "The approximant 'SEOBNRv5EHM' does not support the choice "
-                    "for a convention setting the time at the peak of the 2,2 mode."
                 )
 
         else:

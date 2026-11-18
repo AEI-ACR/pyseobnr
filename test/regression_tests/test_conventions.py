@@ -13,6 +13,7 @@ import pytest
 
 from pyseobnr.generate_waveform import (
     GenerateWaveform,
+    SupportedApproximants,
     generate_modes_opt,
     generate_prec_hpc_opt,
 )
@@ -1177,18 +1178,24 @@ def test_convention_t0_set_to_0_at_coprecessing_amplitude22_peak(approximant):
     assert (t[idx_max - 1] * t[idx_max] < 0) != (t[idx_max] * t[idx_max + 1] < 0)
 
 
-def test_convention_coprecessing_phase22_at_0_ehm_not_supported(basic_settings):
-    """Checks that convention associated to phase22 is not supported for EHM and yields an error message"""
+@pytest.mark.parametrize("approximant", ["SEOBNRv5EHM", "SEOBNRv5THM"])
+def test_convention_coprecessing_phase22_at_0_not_supported(
+    basic_settings, approximant
+):
+    """Checks that convention associated to phase22 is not supported for EHM/THM
+    and yields an error message"""
 
     #
     # setting convention_coprecessing_phase22_set_to_0_at_reference_frequency
     #
+    approximant: SupportedApproximants
+    eccentricity = 0.1 if approximant == "SEOBNRv5EHM" else 0
 
     with pytest.raises(
         ValueError,
         match=re.escape(
             "Convention 'convention_coprecessing_phase22_set_to_0_at_reference_frequency' "
-            "not supported by the model SEOBNRv5EHM"
+            f"not supported by the model {approximant}"
         ),
     ):
         _, modes = generate_modes_opt(
@@ -1196,9 +1203,9 @@ def test_convention_coprecessing_phase22_at_0_ehm_not_supported(basic_settings):
             chi1=-0.3,
             chi2=0.3,
             omega_start=0.1,
-            eccentricity=0.1,
+            eccentricity=eccentricity,
             debug=False,
-            approximant="SEOBNRv5EHM",
+            approximant=approximant,
             settings={
                 "convention_coprecessing_phase22_set_to_0_at_reference_frequency": True,
             },
@@ -1210,9 +1217,9 @@ def test_convention_coprecessing_phase22_at_0_ehm_not_supported(basic_settings):
         chi1=-0.3,
         chi2=0.3,
         omega_start=0.1,
-        eccentricity=0.1,
+        eccentricity=eccentricity,
         debug=False,
-        approximant="SEOBNRv5EHM",
+        approximant=approximant,
         settings={
             "convention_coprecessing_phase22_set_to_0_at_reference_frequency": False,
         },
@@ -1221,19 +1228,19 @@ def test_convention_coprecessing_phase22_at_0_ehm_not_supported(basic_settings):
     with pytest.raises(
         ValueError,
         match=re.escape(
-            "The approximant 'SEOBNRv5EHM' does not support the choice "
-            "for a convention setting the phase of the 2,2 mode."
+            f"The approximant '{approximant}' does not support the choice for a convention "
+            "setting the phase of the 2,2 mode or the merger time at the peak of the 2,2 mode."
         ),
     ):
         _ = GenerateWaveform(
             basic_settings
             | {
-                "approximant": "SEOBNRv5EHM",
+                "approximant": approximant,
                 "spin1x": 0,
                 "spin1y": 0,
                 "spin2x": 0,
                 "spin2y": 0,
-                "eccentricity": 0.1,
+                "eccentricity": eccentricity,
             }
             | {
                 "convention_coprecessing_phase22_set_to_0_at_reference_frequency": True,
@@ -1249,7 +1256,7 @@ def test_convention_coprecessing_phase22_at_0_ehm_not_supported(basic_settings):
             "spin1y": 0,
             "spin2x": 0,
             "spin2y": 0,
-            "eccentricity": 0.1,
+            "eccentricity": eccentricity,
         }
         | {
             "convention_coprecessing_phase22_set_to_0_at_reference_frequency": False,
@@ -1264,7 +1271,7 @@ def test_convention_coprecessing_phase22_at_0_ehm_not_supported(basic_settings):
         ValueError,
         match=re.escape(
             "Convention 'convention_t0_set_to_0_at_coprecessing_amplitude22_peak' "
-            "not supported by the model SEOBNRv5EHM"
+            f"not supported by the model {approximant}"
         ),
     ):
         _, modes = generate_modes_opt(
@@ -1272,9 +1279,9 @@ def test_convention_coprecessing_phase22_at_0_ehm_not_supported(basic_settings):
             chi1=-0.3,
             chi2=0.3,
             omega_start=0.1,
-            eccentricity=0.1,
+            eccentricity=eccentricity,
             debug=False,
-            approximant="SEOBNRv5EHM",
+            approximant=approximant,
             settings={
                 "convention_t0_set_to_0_at_coprecessing_amplitude22_peak": True,
             },
@@ -1286,9 +1293,9 @@ def test_convention_coprecessing_phase22_at_0_ehm_not_supported(basic_settings):
         chi1=-0.3,
         chi2=0.3,
         omega_start=0.1,
-        eccentricity=0.1,
+        eccentricity=eccentricity,
         debug=False,
-        approximant="SEOBNRv5EHM",
+        approximant=approximant,
         settings={
             "convention_t0_set_to_0_at_coprecessing_amplitude22_peak": False,
         },
@@ -1297,19 +1304,19 @@ def test_convention_coprecessing_phase22_at_0_ehm_not_supported(basic_settings):
     with pytest.raises(
         ValueError,
         match=re.escape(
-            "The approximant 'SEOBNRv5EHM' does not support the choice "
-            "for a convention setting the time at the peak of the 2,2 mode."
+            f"The approximant '{approximant}' does not support the choice for a "
+            "convention setting the phase of the 2,2 mode or the merger time at the peak of the 2,2 mode."
         ),
     ):
         _ = GenerateWaveform(
             basic_settings
             | {
-                "approximant": "SEOBNRv5EHM",
+                "approximant": approximant,
                 "spin1x": 0,
                 "spin1y": 0,
                 "spin2x": 0,
                 "spin2y": 0,
-                "eccentricity": 0.1,
+                "eccentricity": eccentricity,
             }
             | {"convention_t0_set_to_0_at_coprecessing_amplitude22_peak": True}
         )
@@ -1318,12 +1325,12 @@ def test_convention_coprecessing_phase22_at_0_ehm_not_supported(basic_settings):
     GenerateWaveform(
         basic_settings
         | {
-            "approximant": "SEOBNRv5EHM",
+            "approximant": approximant,
             "spin1x": 0,
             "spin1y": 0,
             "spin2x": 0,
             "spin2y": 0,
-            "eccentricity": 0.1,
+            "eccentricity": eccentricity,
         }
         | {"convention_t0_set_to_0_at_coprecessing_amplitude22_peak": False}
     )
