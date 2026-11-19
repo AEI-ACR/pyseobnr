@@ -32,7 +32,7 @@ from ..utils.nr_utils import (
     bbh_final_mass_non_precessing_UIB2016,
     bbh_final_spin_non_precessing_HBR2016,
 )
-from ..utils.universal_relations import SmoothTransitionFunction
+from ..utils.universal_relations import smooth_step
 from .compute_MR import MRAnzatze, compute_MR_mode_free
 from .waveform import compute_factors, unrotate_leading_pn
 
@@ -1311,7 +1311,7 @@ def BNS_NQC_correction(
             domega=-input_value_fits_BBH.omegadot()[2, 2],
         )
 
-        scale = SmoothTransitionFunction(kappaT, a=0.0, b=20.0, flip=True)
+        scale = smooth_step(kappaT, a=0.0, b=20.0, flip=True)
         fits_dict = dict(
             amp=fits_dict_BBH["amp"] * scale + fits_dict["amp"] * (1 - scale),
             damp=fits_dict_BBH["damp"] * scale + fits_dict["damp"] * (1 - scale),

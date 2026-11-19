@@ -18,11 +18,16 @@ f-mode frequencies and their spin-induced shifts between Hz and the dimensionles
 values normalized by the mass of the star.
 """
 
+from __future__ import annotations
+
 import math
+from typing import Any, Sequence
 
 import lal
 import numpy as np
 from scipy.optimize import fsolve
+
+from .containers import EOBParams, TidalParams
 
 #
 # UNIVERSAL RELATIONS AS GIVEN IN
@@ -30,22 +35,19 @@ from scipy.optimize import fsolve
 #
 
 
-def SmoothTransitionFunction(x, a, b, flip=False):
+def smooth_step(x: float, a: float, b: float, flip: bool = False) -> float:
     """A function to transition from 0 for x<=a to 1 for x>=b in a smooth way.
 
-    Args:
-        x (float): The input value
-        a (float): The lower end of the transition window.
-        b (float): The upper end of the transition window.
-        flip (bool, optional): Whether to transition from 1 to 0 instead. Defaults to False.
-
-    Returns:
-        float: The transitioned value if x in [a,b], else 0 or 1.
+    :param x: The input value
+    :param a: The lower end of the transition window.
+    :param b: The upper end of the transition window.
+    :param flip: Whether to transition from 1 to 0 instead. Defaults to False.
+    :return: The transitioned value if x in [a,b], else 0 or 1.
     """
     if a > b:
-        return SmoothTransitionFunction(x, b, a, flip)
+        return smooth_step(x, b, a, flip)
     if flip:
-        return 1.0 - SmoothTransitionFunction(x, a, b, False)
+        return 1.0 - smooth_step(x, a, b, False)
     if x <= a:
         return 0.0
     if x >= b:
@@ -56,22 +58,19 @@ def SmoothTransitionFunction(x, a, b, flip=False):
     return x1 / (x1 + x2)
 
 
-def polyfitUniversalRelation(x, coeffs):
+def polyfit_universal_relation(x: float, coeffs: Sequence[float]) -> float:
     """Evaluate the quartic polynomial :math:`\\sum_{i=0}^{4} c_i x^i` of the fits.
 
-    Args:
-        x (float): The argument, usually the logarithm of the input quantity.
-        coeffs (list): The five coefficients :math:`c_0, \\ldots, c_4`.
-
-    Returns:
-        float: The value of the polynomial.
+    :param x: The argument, usually the logarithm of the input quantity.
+    :param coeffs: The five coefficients :math:`c_0, \\ldots, c_4`.
+    :return: The value of the polynomial.
     """
     return coeffs[0] + x * (
         coeffs[1] + x * (coeffs[2] + x * (coeffs[3] + x * coeffs[4]))
     )
 
 
-def UniversalRelationlambda3TidalVSlambda2Tidal(lambda2bar):
+def UniversalRelationlambda3TidalVSlambda2Tidal(lambda2bar: float) -> float:
     """
     Eq. (60) with coeffs from 1st row of Table I of  https://arxiv.org/pdf/1311.0872.pdf
     Gives the dimensionless l=3 tidal deformability: lambda3bar = 2/15 k3 / C^7
@@ -80,11 +79,8 @@ def UniversalRelationlambda3TidalVSlambda2Tidal(lambda2bar):
     Compared to NR for 1 <= lambda2bar <= 3000. Below lambda2bar = 0.01 the relation
     is continued by a cubic polynomial that vanishes at lambda2bar = 0.
 
-    Args:
-        lambda2bar (float): The quadrupolar tidal deformability.
-
-    Returns:
-        float: The octupolar tidal deformability lambda3bar.
+    :param lambda2bar: The quadrupolar tidal deformability.
+    :return: The octupolar tidal deformability lambda3bar.
     """
 
     coeffs = [-1.15, 1.18, 2.51e-2, -1.31e-3, 2.52e-5]
@@ -98,11 +94,11 @@ def UniversalRelationlambda3TidalVSlambda2Tidal(lambda2bar):
         )
     else:
         lnx = math.log(lambda2bar)
-    lny = polyfitUniversalRelation(lnx, coeffs)
+    lny = polyfit_universal_relation(lnx, coeffs)
     return math.exp(lny)
 
 
-def UniversalRelationomega02TidalVSlambda2Tidal(lambda2bar):
+def UniversalRelationomega02TidalVSlambda2Tidal(lambda2bar: float) -> float:
     """
     Eq. (7) of [Sotani2021]_.
 
@@ -116,11 +112,8 @@ def UniversalRelationomega02TidalVSlambda2Tidal(lambda2bar):
 
     This is the relation used by SEOBNRv5THM.
 
-    Args:
-        lambda2bar (float): The quadrupolar tidal deformability.
-
-    Returns:
-        float: The f-mode angular frequency M_{NS}omega_{02}.
+    :param lambda2bar: The quadrupolar tidal deformability.
+    :return: The f-mode angular frequency M_{NS}omega_{02}.
     """
     if lambda2bar < 1.0:
         # We have extended the quasi-universal relation by solving the linear system
@@ -137,7 +130,7 @@ def UniversalRelationomega02TidalVSlambda2Tidal(lambda2bar):
     return np.poly1d(coeffs[::-1])(np.log10(lambda2bar)) * constant
 
 
-def UniversalRelationomega03TidalVSlambda3Tidal(lambda3bar):
+def UniversalRelationomega03TidalVSlambda3Tidal(lambda3bar: float) -> float:
     """
     Eq. (3.5) with coeffs from 2nd column of Table I of https://arxiv.org/pdf/1408.3789.pdf
     Gives the l=3 f-mode frequency M_{NS}omega_{03}
@@ -146,11 +139,8 @@ def UniversalRelationomega03TidalVSlambda3Tidal(lambda3bar):
     Compared to NR for -1 <= log(lambda3bar) <= 10, that is
     0.37 <= lambda3bar <= 20000. Outside this range the fit is evaluated at the boundary.
 
-    Args:
-        lambda3bar (float): The octupolar tidal deformability.
-
-    Returns:
-        float: The f-mode angular frequency M_{NS}omega_{03}.
+    :param lambda3bar: The octupolar tidal deformability.
+    :return: The f-mode angular frequency M_{NS}omega_{03}.
     """
 
     coeffs = [2.245e-1, -1.5e-2, -1.412e-3, 1.832e-4, -5.561e-6]
@@ -162,10 +152,10 @@ def UniversalRelationomega03TidalVSlambda3Tidal(lambda3bar):
         lnx = math.log(lambda3bar)
     else:
         lnx = 10.0
-    return polyfitUniversalRelation(lnx, coeffs)
+    return polyfit_universal_relation(lnx, coeffs)
 
 
-def UniversalRelationQuadMonVSlambda2Tidal(lambda2bar):
+def UniversalRelationQuadMonVSlambda2Tidal(lambda2bar: float) -> float:
     """
     Eq. (15) with coeffs from third row of Table I of [Yagi2023]_ (Yagi-Yunes)
 
@@ -181,11 +171,8 @@ def UniversalRelationQuadMonVSlambda2Tidal(lambda2bar):
     We extend it with a polynomial below lambda2bar=1. so that the function and its two
     first derivatives are smooth at the junction, while enforcing the BH limit.
 
-    Args:
-        lambda2bar (float): The quadrupolar tidal deformability.
-
-    Returns:
-        float: The spin-induced quadrupole coefficient kappa (CES2 in SEOBNRv5THM).
+    :param lambda2bar: The quadrupolar tidal deformability.
+    :return: The spin-induced quadrupole coefficient kappa (CES2 in SEOBNRv5THM).
     """
     coeffs = [0.1940, 0.09163, 0.04812, -4.283e-3, 1.245e-4]
     if lambda2bar < 0.0:
@@ -197,79 +184,71 @@ def UniversalRelationQuadMonVSlambda2Tidal(lambda2bar):
         )
     else:
         lnx = math.log(lambda2bar)
-        lny = polyfitUniversalRelation(lnx, coeffs)
+        lny = polyfit_universal_relation(lnx, coeffs)
         return math.exp(lny)
 
 
-def UniversalRelationSpinInducedOctupoleVSSpinInducedQuadrupole(qm_def):
+def UniversalRelationSpinInducedOctupoleVSSpinInducedQuadrupole(qm_def: float) -> float:
     """
     Quasi universal relation between spin-induced quadrupole and
     spin-induced octupole moment based on Yagi & Yunes [Yagi2023]_;
     Table 2 of the review also given explicitly in NRTidalv2 paper [Dietrich2019]_
 
-    Args:
-        qm_def (float): The spin-induced quadrupole coefficient (CES2).
-
-    Returns:
-        float: The spin-induced octupole coefficient (CBS3).
+    :param qm_def: The spin-induced quadrupole coefficient (CES2).
+    :return: The spin-induced octupole coefficient (CBS3).
     """
     coeffs = [0.003131, 2.071, -0.7152, 0.2458, -0.03309]
     lnx = math.log(qm_def)
-    lny = polyfitUniversalRelation(lnx, coeffs)
+    lny = polyfit_universal_relation(lnx, coeffs)
     return math.exp(lny)
 
 
-def UniversalRelationSpinInducedHexadecapoleVSSpinInducedQuadrupole(qm_def):
+def UniversalRelationSpinInducedHexadecapoleVSSpinInducedQuadrupole(
+    qm_def: float,
+) -> float:
     """
     Quasi universal relation between spin-induced quadrupole and
     spin-induced hexadecapole moment based on Yagi & Yunes [Yagi2023]_.
 
-    Args:
-        qm_def (float): The spin-induced quadrupole coefficient (CES2).
-
-    Returns:
-        float: The spin-induced hexadecapole coefficient (CES4).
+    :param qm_def: The spin-induced quadrupole coefficient (CES2).
+    :return: The spin-induced hexadecapole coefficient (CES4).
     """
     coeffs = [-0.02287, 3.849, -1.540, 0.5863, -8.337e-2]
     lnx = math.log(qm_def)
-    lny = polyfitUniversalRelation(lnx, coeffs)
+    lny = polyfit_universal_relation(lnx, coeffs)
     return math.exp(lny)
 
 
-def UniversalRelationMomentOfInertiaVSlambda2Tidal(lambda2):
+def UniversalRelationMomentOfInertiaVSlambda2Tidal(lambda2: float) -> float:
     """
     Eq. (15) with coeffs from 1st row of Table I of [Yagi2023]_.
     Gives the moment of inertia I of a neutron star. It is a
     function the dimensionless l=2 tidal deformability: lambda2bar = 2/3 k2 / C^5.
     Compared to NR for 1 <= lambda2bar <= 10^4
 
-    Args:
-        lambda2 (float): The quadrupolar tidal deformability.
-
-    Returns:
-        float: The dimensionless moment of inertia I / M_{NS}^3 of the non-rotating star.
+    :param lambda2: The quadrupolar tidal deformability.
+    :return: The dimensionless moment of inertia I / M_{NS}^3 of the non-rotating star.
     """
     coeffs = [1.496, 0.05951, 0.02238, -6.953e-4, 8.345e-6]
     lnx = math.log(lambda2)
-    lny = polyfitUniversalRelation(lnx, coeffs)
+    lny = polyfit_universal_relation(lnx, coeffs)
     return math.exp(lny)
 
 
-def SimpleTransitionFunction(x, cutoff=0.9):
+def SimpleTransitionFunction(x: float, cutoff: float = 0.9) -> float:
     """A simple function that smoothly limits x to the interval (-cutoff, cutoff),
     :math:`\\mathrm{cutoff} \\tanh(x / \\mathrm{cutoff})`.
 
-    Args:
-        x (float): The value
-        cutoff (float, optional): The limit. Defaults to 0.9.
-
-    Returns:
-        float: The cut transitioned value
+    :param x: The value
+    :param cutoff: The limit. Defaults to 0.9.
+    :return: The cut transitioned value
     """
     return cutoff * (1 - 2 / (1 + np.exp(2 * x / cutoff)))
 
 
-def UniversalRelationSpinShiftomega02VSlambda2Tidal(lambda2, spin, omega02):
+def UniversalRelationSpinShiftomega02VSlambda2Tidal(
+    lambda2: float, spin: float, omega02: float
+) -> float:
     """
     Eq. (4) of [Krueger2020]_.
 
@@ -283,14 +262,14 @@ def UniversalRelationSpinShiftomega02VSlambda2Tidal(lambda2, spin, omega02):
 
     This is the relation used by SEOBNRv5THM.
 
-    Args:
-        lambda2 (float): The quadrupolar tidal deformability.
-        spin (float): The dimensionless spin of the star.
-        omega02 (float): The l=2 f-mode angular frequency M_{NS}omega_{02}.
-
-    Returns:
-        float: The shift of the f-mode angular frequency, in units of 1/M_{NS}.
+    :param lambda2: The quadrupolar tidal deformability.
+    :param spin: The dimensionless spin of the star.
+    :param omega02: The l=2 f-mode angular frequency M_{NS}omega_{02}.
+    :return: The shift of the f-mode angular frequency, in units of 1/M_{NS}
+        (0 for omega02 = 0, i.e. adiabatic tides).
     """
+    if omega02 == 0.0:
+        return 0.0
 
     a1 = [-0.193, 0.220]
     a2 = [-0.0294, -0.0170]
@@ -301,7 +280,9 @@ def UniversalRelationSpinShiftomega02VSlambda2Tidal(lambda2, spin, omega02):
     return omega02 * SimpleTransitionFunction(ratio * (a1[i] + a2[i] * ratio))
 
 
-def UniversalRelationSpinShiftomega03VSlambda2Tidal(lambda2, spin, omega03):
+def UniversalRelationSpinShiftomega03VSlambda2Tidal(
+    lambda2: float, spin: float, omega03: float
+) -> float:
     """
     Eq. (5.8) of [Steinhoff2022]_
     Gives the spin shift of the l=3 f-mode due to the Coriolis force of a neutron star,
@@ -313,30 +294,27 @@ def UniversalRelationSpinShiftomega03VSlambda2Tidal(lambda2, spin, omega03):
     We set its absolute value to be <= 0.9 times the f-mode frequency, as the model
     develops unphysical poles otherwise due to this simplified universal relation.
 
-    Args:
-        lambda2 (float): The quadrupolar tidal deformability.
-        spin (float): The dimensionless spin of the star.
-        omega03 (float): The l=3 f-mode angular frequency M_{NS}omega_{03}.
-
-    Returns:
-        float: The shift of the f-mode angular frequency, in units of 1/M_{NS}.
+    :param lambda2: The quadrupolar tidal deformability.
+    :param spin: The dimensionless spin of the star.
+    :param omega03: The l=3 f-mode angular frequency M_{NS}omega_{03}.
+    :return: The shift of the f-mode angular frequency, in units of 1/M_{NS}
+        (0 for omega03 = 0, i.e. adiabatic tides).
     """
+    if omega03 == 0.0:
+        return 0.0
     # OmegaVSChi returns abs(Omega), the shift takes the sign of the spin
     Omega = math.copysign(OmegaVSChi(lambda2, spin), spin)
     spinshift = 5 / 2 * Omega
     return omega03 * SimpleTransitionFunction(spinshift / omega03)
 
 
-def OmegaKeplerian(C):
+def OmegaKeplerian(C: float) -> float:
     """
     Table 1, Eq. (1) of https://iopscience.iop.org/article/10.3847/1538-4357/ac7b86/pdf
     Gives Omega_K, the Keplerian (mass-shedding) angular frequency of a star.
 
-    Args:
-        C (float): The compactness of the star.
-
-    Returns:
-        float: Omega_K in units of 1/M_{NS}.
+    :param C: The compactness of the star.
+    :return: Omega_K in units of 1/M_{NS}.
     """
     # MSun [m] = 1476.6250380501249
     prefac = 10**3 / 1476.6250380501249  # convert C from dimensionless to M_Sun / km
@@ -346,17 +324,14 @@ def OmegaKeplerian(C):
     )
 
 
-def Compactness(lambda2bar):
+def Compactness(lambda2bar: float) -> float:
     """
     Gives the compactness C as a function of the quadrupolar tidal deformability, as the
     relation of Eq. (78) of Yagi & Yunes [Yagi2023]_, continued linearly to the
     black-hole value C = 1/2 below lambda2bar = 1.
 
-    Args:
-        lambda2bar (float): The quadrupolar tidal deformability.
-
-    Returns:
-        float: The compactness C = M_{NS}/R.
+    :param lambda2bar: The quadrupolar tidal deformability.
+    :return: The compactness C = M_{NS}/R.
     """
     if lambda2bar < 1:
         return 0.5 - lambda2bar * (0.5 - 0.360)
@@ -365,17 +340,14 @@ def Compactness(lambda2bar):
     )  # YY Eq. (78)
 
 
-def KeplerianMomentOfInertia(I_star, C):
+def KeplerianMomentOfInertia(I_star: float, C: float) -> float:
     """
     Eq. (4) of [Krueger2024]_.
     Gives the moment of inertia of a star rotating at the Keplerian frequency.
 
-    Args:
-        I_star (float): The dimensionless moment of inertia of the non-rotating star.
-        C (float): The compactness of the non-rotating star.
-
-    Returns:
-        float: The dimensionless moment of inertia at the Keplerian frequency.
+    :param I_star: The dimensionless moment of inertia of the non-rotating star.
+    :param C: The compactness of the non-rotating star.
+    :return: The dimensionless moment of inertia at the Keplerian frequency.
     """
     return (
         np.exp(
@@ -387,48 +359,39 @@ def KeplerianMomentOfInertia(I_star, C):
     )
 
 
-def FractionalSpinningMomentOfInertia(Om_n):
+def FractionalSpinningMomentOfInertia(Om_n: float) -> float:
     """
     Eq. (1) of [Krueger2024]_.
     Gives the fractional increase of the moment of inertia with the rotation frequency.
 
-    Args:
-        Om_n (float): The angular frequency of the star in units of the Keplerian one.
-
-    Returns:
-        float: (I - I_star) / (I_K - I_star), from 0 (no rotation) to 1 (Keplerian).
+    :param Om_n: The angular frequency of the star in units of the Keplerian one.
+    :return: (I - I_star) / (I_K - I_star), from 0 (no rotation) to 1 (Keplerian).
     """
     return np.poly1d([0.0, 0.4864, 0.4542, -0.4218, 0.4797][::-1])(Om_n**2)
 
 
-def SpinningMomentOfInertia(I_star, I_K, Om_n):
+def SpinningMomentOfInertia(I_star: float, I_K: float, Om_n: float) -> float:
     """
     Eq. (2) of [Krueger2024]_.
     Gives the moment of inertia of a rotating star.
 
-    Args:
-        I_star (float): The dimensionless moment of inertia of the non-rotating star.
-        I_K (float): The dimensionless moment of inertia at the Keplerian frequency.
-        Om_n (float): The angular frequency of the star in units of the Keplerian one.
-
-    Returns:
-        float: The dimensionless moment of inertia of the rotating star.
+    :param I_star: The dimensionless moment of inertia of the non-rotating star.
+    :param I_K: The dimensionless moment of inertia at the Keplerian frequency.
+    :param Om_n: The angular frequency of the star in units of the Keplerian one.
+    :return: The dimensionless moment of inertia of the rotating star.
     """
     return I_star + (I_K - I_star) * FractionalSpinningMomentOfInertia(Om_n)
 
 
-def OmegaVSChi(lambda2bar, chi):
+def OmegaVSChi(lambda2bar: float, chi: float) -> float:
     """Angular frequency of a star with the quadrupolar tidal deformability lambda2bar
     and dimensionless spin chi, obtained by solving abs(chi) = I(Omega) Omega with the
     moment of inertia of the rotating star (:py:func:`SpinningMomentOfInertia`).
     Values lambda2bar < 1 are replaced by 1.
 
-    Args:
-        lambda2bar (float): The quadrupolar tidal deformability.
-        chi (float): The dimensionless spin of the star.
-
-    Returns:
-        float: The angular frequency abs(Omega) of the star, in units of 1/M_{NS}.
+    :param lambda2bar: The quadrupolar tidal deformability.
+    :param chi: The dimensionless spin of the star.
+    :return: The angular frequency abs(Omega) of the star, in units of 1/M_{NS}.
     """
     if lambda2bar < 1:
         lambda2bar = 1.0
@@ -438,7 +401,7 @@ def OmegaVSChi(lambda2bar, chi):
     Om_K = OmegaKeplerian(C)
     chi_abs = np.abs(chi)
 
-    def FindCorrectOmega(Om):
+    def FindCorrectOmega(Om: float) -> float:
         """Residual of chi = I(Omega) Omega, zero at the solution."""
         return chi_abs - SpinningMomentOfInertia(I_star, I_K, Om / Om_K) * Om
 
@@ -450,7 +413,7 @@ def OmegaVSChi(lambda2bar, chi):
 #
 
 
-def LowestFmodeResonance(tidal):
+def LowestFmodeResonance(tidal: TidalParams | Any) -> float:
     """Returns the instantaneous orbital frequency of the first f-mode resonance the
     inspiral meets, over the 22 and 33 f-modes of both bodies, or infinity if neither
     body has one (the convention for a black hole is omega0lTidal = 0.0).
@@ -460,12 +423,9 @@ def LowestFmodeResonance(tidal):
     Unlike omega_stop_resonance of NSStoppingConditions, where the ODE stops, this
     includes the 33 f-mode, which for a BNS is met before the 22 one.
 
-    Args:
-        tidal: Anything carrying omega02Tidal1, spinshiftomega02Tidal1, ...,
-            spinshiftomega03Tidal2, e.g. EOBpars.tidal_params or the model itself
-
-    Returns:
-        float: The orbital angular frequency of the first resonance (M=1 units).
+    :param tidal: Anything carrying omega02Tidal1, spinshiftomega02Tidal1, ...,
+        spinshiftomega03Tidal2, e.g. EOBpars.tidal_params or the model itself
+    :return: The orbital angular frequency of the first resonance (M=1 units).
     """
     resonances = (
         (tidal.omega02Tidal1 + tidal.spinshiftomega02Tidal1) / 2,
@@ -476,7 +436,7 @@ def LowestFmodeResonance(tidal):
     return min((omega for omega in resonances if omega > 0), default=np.inf)
 
 
-def NSStoppingConditions(EOBpars):
+def NSStoppingConditions(EOBpars: EOBParams) -> list[float]:
     """Returns the stopping conditions for BNS, NSBH binaries due to tidal effects,
     in particular [omega_NR,omega_Resonance] the instantaneous orbital frequency where NR
     universal relations tell us to disrupt, and the instantaneous orbital frequency where
@@ -488,11 +448,8 @@ def NSStoppingConditions(EOBpars):
     body is used. Conditions that do not apply (no f-mode, or kappa_2^T outside
     (0, 500] for omega_NR) are set to 1.
 
-    Args:
-        EOBpars (EOBpars): The container of the EOB Parameters
-
-    Returns:
-        list: The orbital angular frequencies [omega_NR, omega_Resonance] (M=1 units).
+    :param EOBpars: The container of the EOB Parameters
+    :return: The orbital angular frequencies [omega_NR, omega_Resonance] (M=1 units).
     """
     X_1 = EOBpars.p_params.X_1
     X_2 = EOBpars.p_params.X_2
@@ -560,7 +517,9 @@ def NSStoppingConditions(EOBpars):
 #
 
 
-def FmodeHzToDimensionless(frequency_hz, mass):
+def FmodeHzToDimensionless(
+    frequency_hz: float | np.ndarray, mass: float | np.ndarray
+) -> float | np.ndarray:
     """Convert an f-mode frequency of a star from Hz to the dimensionless
     :math:`m \\omega = 2 \\pi f m` (:math:`G = c = 1`), normalized by the mass
     :math:`m` of that star. This is how SEOBNRv5THM takes the f-mode frequencies
@@ -576,30 +535,26 @@ def FmodeHzToDimensionless(frequency_hz, mass):
     frame of the star with the source-frame mass, or the observed frequency with the
     redshifted (detector-frame) mass. Both give the same dimensionless value.
 
-    Args:
-        frequency_hz (float or numpy.ndarray): The frequency
-            :math:`f = \\omega / (2 \\pi)` in Hz.
-        mass (float or numpy.ndarray): The mass of the star (not the total mass) in
-            solar masses.
-
-    Returns:
-        float or numpy.ndarray: :math:`m \\omega`, dimensionless.
+    :param frequency_hz: The frequency
+        :math:`f = \\omega / (2 \\pi)` in Hz.
+    :param mass: The mass of the star (not the total mass) in
+        solar masses.
+    :return: :math:`m \\omega`, dimensionless.
     """
     return 2 * np.pi * frequency_hz * mass * lal.MTSUN_SI
 
 
-def FmodeDimensionlessToHz(mass_omega, mass):
+def FmodeDimensionlessToHz(
+    mass_omega: float | np.ndarray, mass: float | np.ndarray
+) -> float | np.ndarray:
     """Inverse of :py:func:`FmodeHzToDimensionless`: the frequency in Hz of the
     dimensionless :math:`m \\omega` of a star of mass :math:`m`.
 
-    Args:
-        mass_omega (float or numpy.ndarray): :math:`m \\omega`, dimensionless, e.g.
-            ``omega02Tidal1`` or the value of
-            :py:func:`UniversalRelationomega02TidalVSlambda2Tidalv2`.
-        mass (float or numpy.ndarray): The mass of the star (not the total mass) in
-            solar masses.
-
-    Returns:
-        float or numpy.ndarray: The frequency :math:`f = \\omega / (2 \\pi)` in Hz.
+    :param mass_omega: :math:`m \\omega`, dimensionless, e.g.
+        ``omega02Tidal1`` or the value of
+        :py:func:`UniversalRelationomega02TidalVSlambda2Tidal`.
+    :param mass: The mass of the star (not the total mass) in
+        solar masses.
+    :return: The frequency :math:`f = \\omega / (2 \\pi)` in Hz.
     """
     return mass_omega / (2 * np.pi * mass * lal.MTSUN_SI)
