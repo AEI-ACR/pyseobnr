@@ -12,7 +12,7 @@ from pyseobnr.eob.fits import GSF_amplitude_fits, a6_NS, dSO
 from pyseobnr.eob.hamiltonian.Ham_align_a6_apm_AP15_DP23_gaugeL_Tay_C import (
     Ham_align_a6_apm_AP15_DP23_gaugeL_Tay_C as Ham_aligned_opt,
 )
-from pyseobnr.eob.utils.containers import CalibCoeffs, EOBParams
+from pyseobnr.eob.utils.containers import CalibCoeffs, EOBParams, TidalParams
 from pyseobnr.eob.waveform.waveform import compute_newtonian_prefixes
 
 if tuple(int(_) for _ in version("pycbc").split(".")) >= (2, 10):
@@ -301,3 +301,46 @@ def create_eob_params(
     )
 
     return eob_params_call1, hamiltonian
+
+
+def create_tidal_eob_params(
+    m_1,
+    m_2,
+    chi_1,
+    chi_2,
+    omega,
+    tidal_parameters,
+):
+    """Same as :py:func:`create_eob_params` for a quasi-circular binary at the orbital
+    frequency ``omega``, with the tidal parameters added to the container.
+
+    :param dict tidal_parameters: the tidal parameters, with the names of the
+        attributes of :py:class:`.TidalParams` (``lambda2Tidal1``, ``omega02Tidal1``,
+        ``spinshiftomega02Tidal1``, ...) and normalized by the total mass as the model
+        does. The parameters that are not given take the value of a black hole.
+    :returns: the EOB parameters, where ``eob_params.tidal_params`` is set. Unlike
+        :py:func:`create_eob_params`, no Hamiltonian is returned, see the comment in
+        the body of the function.
+    """
+
+    # The Hamiltonian created by create_eob_params is the one of the non-tidal
+    # aligned-spin model and is discarded: it does not contain any tidal effect.
+    # The tidal Hamiltonian (Ham_align_v5T) would need to be constructed from the
+    # returned parameters by the tests that need it; this is not done at the moment.
+    eob_params, _ = create_eob_params(
+        m_1=m_1,
+        m_2=m_2,
+        chi_1=chi_1,
+        chi_2=chi_2,
+        omega=omega,
+        omega_circ=omega,
+        omega_avg=omega,
+        omega_instant=omega,
+        x_avg=omega ** (2.0 / 3.0),
+        eccentricity=0.0,
+        rel_anomaly=0.0,
+    )
+
+    eob_params.tidal_params = TidalParams(tidal_parameters)
+
+    return eob_params

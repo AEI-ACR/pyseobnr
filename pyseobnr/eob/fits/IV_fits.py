@@ -833,12 +833,13 @@ class InputValueFits:
 
 class BNSInputValueFits:
     """
-    Fits for the so-called waveform input values.
-    These are the amplitude and its derivatives as well as frequency and its derivative.
-    These are used in several places in the model, including NQC construction,
-    merger-ringdown attachment and special calibration coefficients in some odd-m modes.
-    This class wraps all necessary fits as methods. Each method returns a dict with keys being the desired mode.
-    See also Appendix A of the https://dcc.ligo.org/DocDB/0186/T2300060/001/SEOBNRv5HM.pdf.
+    Fits for the so-called waveform input values for the BNS systems.
+
+    We use only :py:meth:`.habs` and :py:meth:`.omega` in the code, all the other
+    quantities needed for constructing the fits dictionaries are explicitly set to
+    zero on the call site.
+
+    The coefficients are taken from [Breschi22]_ and [Gamba2023]_.
 
     Args:
         m1 (float): mass of the primary
@@ -880,13 +881,10 @@ class BNSInputValueFits:
     def merger_quantity_fit(
         self, a0, aM1, aS1, bS1, aT1, aT2, aT3, aT4, bT1, bT2, bT3, bT4
     ):
-        """Factorized fitting function as described in https://arxiv.org/pdf/2205.09112.pdf
-        and further used in http://arxiv.org/abs/2307.15125.
+        """Factorized fitting function as described in [Breschi22]_
+        and further used in [Gamba2023]_.
 
         Args:
-            X (float): Mass ratio parameter X = 1 - 4*nu
-            S (float): _description_
-            kappaT (float): Tidal deformability kappa_2^T = 3*nu*[(m_1/M)^3*Lambda_1 + (1 <-> 2)]
             a0 (float): Fitting parameter for the scale
             aM1 (float): Fitting parameter for the mass ratio
             aS1 (float): Fitting parameter for the spin
@@ -926,12 +924,7 @@ class BNSInputValueFits:
 
     def habs(self):
         """Generate the merger amplitude of a BNS signal
-        as described in https://arxiv.org/pdf/2205.09112.pdf
-
-        Args:
-            X (float): Mass ratio parameter X = 1 - 4*nu
-            S (float): _description_
-            kappaT (float): Tidal deformability kappa_2^T = 3*nu*[(m_1/M)^3*Lambda_1 + (1 <-> 2)]
+        as described in [Breschi22]_
 
         Returns:
             float: the merger amplitude of a BNS signal
@@ -950,51 +943,11 @@ class BNSInputValueFits:
             10.83,
             54.54,
         )
-        # if result < .159 or result > 0.313:
-        #     print(f'Amplitude at merger A_mrg/M = {result:.4f} is outside of range covered by NR [0.159, 0.313]. NQCs are extrapolated.')
-        return result
-
-    def hdot(self):
-        return 0.0
-
-    def hdotdot(self):
-        """Generate the merger amplitude of a BNS signal
-        as described in https://arxiv.org/pdf/2205.09112.pdf
-
-        Args:
-            X (float): Mass ratio parameter X = 1 - 4*nu
-            S (float): _description_
-            kappaT (float): Tidal deformability kappa_2^T = 3*nu*[(m_1/M)^3*Lambda_1 + (1 <-> 2)]
-
-        Returns:
-            float: the merger amplitude of a BNS signal
-        """
-        result = self.merger_quantity_fit(
-            3.26301313e-04,
-            -1.13077252e00,
-            0.0,
-            0.0,
-            2.68719578e-06,
-            -3.26714345e-04,
-            -8.09090954e-02,
-            1.12016206e-03,
-            -1.16937476e07,
-            -9.69093360e01,
-            -5.40979547e02,
-            2.74617493e02,
-        )
-        # if result < .159 or result > 0.313:
-        #     print(f'Amplitude at merger A_mrg/M = {result:.4f} is outside of range covered by NR [0.159, 0.313]. NQCs are extrapolated.')
         return result
 
     def omega(self):
         """Generate the merger frequency $\\omega_{22}$ of a BNS signal
-        as described in https://arxiv.org/pdf/2205.09112.pdf
-
-        Args:
-            X (float): Mass ratio parameter X = 1 - 4*nu
-            S (float): _description_
-            kappaT (float): Tidal deformability kappa_2^T = 3*nu*[(m_1/M)^3*Lambda_1 + (1 <-> 2)]
+        as described in [Breschi22]_.
 
         Returns:
             float: the merger frequency of a BNS signal
@@ -1013,62 +966,4 @@ class BNSInputValueFits:
             12.75,
             139.8,
         )
-        # if result < .0554 or result > 0.141:
-        #     print(f'Frequency at merger M*f_mrg/nu = {result:.4f} is outside of range covered by NR [0.0554, 0.141]. NQCs are extrapolated.')
         return result * 2 * np.pi * self.nu
-
-    def omegadot(self):
-        """Generate the first derivative of the merger frequency $\\dot\\omega_{22}$ of a BNS signal
-        as described in http://arxiv.org/abs/2307.15125.
-
-        Args:
-            X (float): Mass ratio parameter X = 1 - 4*nu
-            S (float): _description_
-            kappaT (float): Tidal deformability kappa_2^T = 3*nu*[(m_1/M)^3*Lambda_1 + (1 <-> 2)]
-
-        Returns:
-            float: the merger frequency of a BNS signal
-        """
-        result = self.merger_quantity_fit(
-            3.77579668e-03,
-            1.03878267e03,
-            0.0,
-            0.0,
-            2.75648033e-02,
-            -9.63546192e-06,
-            3.09746692e-02,
-            2.21968735e-04,
-            -1.84060312e01,
-            -1.07391613e01,
-            1.90108414e03,
-            8.90140480e02,
-        )
-        return result
-
-    def f_2(self):
-        """Generate the post-merger peak frequency $\f_2$ of a BNS signal
-        as described in https://arxiv.org/pdf/2205.09112.pdf
-
-        Args:
-            X (float): Mass ratio parameter X = 1 - 4*nu
-            S (float): _description_
-            kappaT (float): Tidal deformability kappa_2^T = 3*nu*[(m_1/M)^3*Lambda_1 + (1 <-> 2)]
-
-        Returns:
-            float: the merger frequency of a BNS signal
-        """
-        result = self.merger_quantity_fit(
-            0.0881,
-            22.81,
-            0.2925,
-            25.0,
-            0.007023,
-            -1.782e-6,
-            0.02587,
-            6.58e-6,
-            5.428,
-            0.0,
-            39.29,
-            0.0,
-        )
-        return result

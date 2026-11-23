@@ -114,3 +114,42 @@ References
 
    Link: https://arxiv.org/abs/1409.4431
 
+.. [Breschi22] *Kilohertz Gravitational Waves From Binary Neutron Star Mergers: Numerical-relativity Informed Postmerger Model*
+   Breschi, Bernuzzi, Chakravarti, Camilletti, Prakash, Perego. 2022.
+
+   Link: https://arxiv.org/abs/2205.09112
+
+.. [Gamba2023] *Analytically improved and numerical-relativity informed effective-one-body model for coalescing binary neutron stars*
+   Gamba, Breschi, Bernuzzi, Nagar, Cook, Doulis, Fabbri, Ortiz, Poudel, Rashti, Tichy, Ujevic. 2023.
+
+   Link: https://arxiv.org/abs/2307.15125
+
+.. [Steinhoff2022] *Spin effects on neutron star fundamental-mode dynamical tides: phenomenology and comparison to numerical simulations*
+   Steinhoff, Hinderer, Dietrich, Foucart. 2022.
+
+   Link: https://arxiv.org/abs/2103.06100
+
+.. [Krueger2020] *Fast Rotating Relativistic Stars: Spectra and Stability without Approximation*
+   Krüger, Kokkotas. 2020.
+
+   Link: https://arxiv.org/abs/1910.08370
+
+.. [Yagi2023] *Approximate Universal Relations for Neutron Stars and Quark Stars*
+   Yagi, Yunes. 2023.
+
+   Link: https://arxiv.org/abs/1608.02582
+
+.. [Dietrich2019] *Improving the NRTidal model for binary neutron star systems*,
+   Dietrich, Samajdar, Khan, Johnson-McDaniel, Dudi, Tichy. 2019.
+
+   Link: https://arxiv.org/abs/1905.06011
+
+.. [Sotani2021] *Universal relations between the quasinormal modes of neutron star and tidal deformability*,
+   Sotani, Kumar.
+
+   Link: https://arxiv.org/abs/2109.08145
+
+.. [Krueger2024] *Rapidly rotating neutron stars: Universal relations and EOS inference*,
+   Krüger, Völkel. 2024.
+
+   Link: https://arxiv.org/abs/2309.05643v2

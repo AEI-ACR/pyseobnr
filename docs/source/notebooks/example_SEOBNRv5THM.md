@@ -183,7 +183,7 @@ For the primary star of the binary above, the relations give
 from pyseobnr.eob.utils import universal_relations as ur
 
 lambda3 = ur.UniversalRelationlambda3TidalVSlambda2Tidal(lambda2Tidal1)
-omega02 = ur.UniversalRelationomega02TidalVSlambda2Tidalv2(lambda2Tidal1)
+omega02 = ur.UniversalRelationomega02TidalVSlambda2Tidal(lambda2Tidal1)
 omega03 = ur.UniversalRelationomega03TidalVSlambda3Tidal(lambda3)
 CES2 = ur.UniversalRelationQuadMonVSlambda2Tidal(lambda2Tidal1)
 
@@ -194,7 +194,7 @@ print(f"omega03Tidal1 = {omega03:.4f}")
 print(f"spinshiftomega03Tidal1 = {ur.UniversalRelationSpinShiftomega03VSlambda2Tidal(lambda2Tidal1, chi_1, omega03):.5f}")
 print(f"CES21 = {CES2:.3f}")
 print(f"CBS31 = {ur.UniversalRelationSpinInducedOctupoleVSSpinInducedQuadrupole(CES2):.3f}")
-print(f"CES41 = {ur.UniversalRelationSpinInducedHexadecupoleVSSpinInducedQuadrupole(CES2):.3f}")
+print(f"CES41 = {ur.UniversalRelationSpinInducedHexadecapoleVSSpinInducedQuadrupole(CES2):.3f}")
 ```
 
 Each of these parameters can be given explicitly in the settings dictionary, which overrides the quasi-universal relation. For instance, setting the f-mode frequencies and their spin-induced shifts to zero switches off the dynamical tides, leaving only adiabatic tides. The settings `spinshift=False` and `spinmultipoles=False` switch off the spin-induced shifts of the f-mode frequencies and the spin-induced multipoles of the stars.

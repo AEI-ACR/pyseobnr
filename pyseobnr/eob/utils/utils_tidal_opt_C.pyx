@@ -16,39 +16,10 @@ in units of the total mass M.
 
 from libc.math cimport cos, sin, sqrt, M_PI
 
-import numpy as np
 from scipy.special.cython_special cimport fresnel as c_fresnel
-from scipy.special import fresnel
-from pyseobnr.eob.utils.containers cimport EOBParams
 
+from .containers cimport EOBParams
 
-# Perturbative expansion of f(x) around the removable singularity at x = 1
-f_keffresonant_pert = (
-    np.poly1d(
-        [
-            -0.007120198902606311,
-            0.01122256515775034,
-            -0.006944444444444445,
-            -0.1157407407407407,
-            -0.0833333333333333
-        ]
-    )
-)
-# Perturbative expansion of f'(x) around the removable singularity at x = 1
-df_keffresonant_pert = (
-    np.poly1d(
-        [
-            0.01919764200071127,
-            -0.02848079561042524,
-            0.03366769547325102,
-            -0.01388888888888889,
-            -0.1157407407407407
-        ]
-    )
-)
-# Perturbative expansion of f''(x) around the removable singularity at x = 1
-# ddf_keffresonant_pert = np.poly1d([0.01919764200071127*4, -0.02848079561042524*3,
-#                                    0.03366769547325102*2, -0.01388888888888889])
 
 cdef double pi = M_PI
 cdef double _1_sqrt_2pi = 0.3989422804014326779399460599
@@ -200,13 +171,15 @@ cpdef (double, double) quadru_and_d_quadru_tidal_contribution(EOBParams EOBpars,
         omega02 = EOBpars.tidal_params.omega02Tidal1
         sqrteps2 = EOBpars.tidal_params.sqrtepsilon2Tidal1
         spinshift = EOBpars.tidal_params.spinshiftomega02Tidal1
-    else:
+    elif num == 2:
         X_this = EOBpars.p_params.X_2
         X_other = EOBpars.p_params.X_1
         lambda2Tidal = EOBpars.tidal_params.lambda2Tidal2
         omega02 = EOBpars.tidal_params.omega02Tidal2
         sqrteps2 = EOBpars.tidal_params.sqrtepsilon2Tidal2
         spinshift = EOBpars.tidal_params.spinshiftomega02Tidal2
+    else:
+        raise ValueError("num must be either 1 or 2")
     if lambda2Tidal == 0.0:
         return (0., 0.)
 
@@ -248,13 +221,15 @@ cpdef (double, double, double) quadru_and_d_quadru_and_d2_quadru_tidal_contribut
         omega02 = EOBpars.tidal_params.omega02Tidal1
         sqrteps2 = EOBpars.tidal_params.sqrtepsilon2Tidal1
         spinshift = EOBpars.tidal_params.spinshiftomega02Tidal1
-    else:
+    elif num == 2:
         X_this = EOBpars.p_params.X_2
         X_other = EOBpars.p_params.X_1
         lambda2Tidal = EOBpars.tidal_params.lambda2Tidal2
         omega02 = EOBpars.tidal_params.omega02Tidal2
         sqrteps2 = EOBpars.tidal_params.sqrtepsilon2Tidal2
         spinshift = EOBpars.tidal_params.spinshiftomega02Tidal2
+    else:
+        raise ValueError("num must be either 1 or 2")
     if lambda2Tidal == 0.0:
         return (0., 0., 0.)
 
@@ -700,62 +675,6 @@ cpdef double that_func(double sqrt_eps, double x53):
     """
     return 8./(5*sqrt_eps)*(1.-x53)
 
-cpdef double Q(double that):
-    """
-    Q(that) = cos(3 that^2/8) (1 + 2 S) - sin(3 that^2/8) (1 + 2 C), with the Fresnel integrals
-    S and C evaluated at that / (2 sqrt(pi/3)), describes the resonant part of k_eff.
-    For that <= -26 its asymptotic expansion -4/sqrt(3 pi)/that is used, with a linear
-    transition in [-26, -25].
-    Not used by the model, superseded by :py:func:`Q_mix_v2`.
-
-    Args:
-        that (double): The rescaled time to the resonance, see :py:func:`that_func`
-
-    Returns:
-        double: Q(that)
-    """
-    cdef double S, C, approximation, exact
-    if that <= -26:
-        return -four_sqrt_three_pi/that
-    if that <= -25:
-        approximation = -four_sqrt_three_pi/that
-        S, C = fresnel(0.5*that/_sqrt_pi_3)
-        exact = cos(3./8*that**2)*(1+2*S) - sin(3./8*that**2)*(1+2*C)
-        return (-25 - that) * approximation + (that + 26) * exact
-    else:
-        S, C = fresnel(0.5*that/_sqrt_pi_3)
-        return cos(3./8*that**2)*(1+2*S) - sin(3./8*that**2)*(1+2*C)
-
-cpdef double Q_mix(double that):
-    """
-    Q(that) as in :py:func:`Q`, with a cosine transition to the asymptotic expansion in
-    [-45, -44].
-    Not used by the model, superseded by :py:func:`Q_mix_v2`.
-
-    Args:
-        that (double): The rescaled time to the resonance, see :py:func:`that_func`
-
-    Returns:
-        double: Q(that)
-    """
-    # We choose a cosine transition for smoothness of the function, and the
-    # transition interval [-45, -44] is chosen such that:
-    # Max. relative error of Q: <1.422923101003295e-06
-    # Max. absolute error of Q: <4.2135928007142054e-08
-    # Max. relative error of dQ/dthat: <1e-4
-    # Max. absolute error of dQ/dthat: <1e-7
-    cdef double S, C, approximation, exact
-    if that <= -45:
-        return -four_sqrt_three_pi/that
-    if that <= -44:  # PLS CHECK
-        approximation = -four_sqrt_three_pi/that
-        S, C = fresnel(0.5*that/_sqrt_pi_3)
-        exact = cos(3./8*that**2)*(1+2*S) - sin(3./8*that**2)*(1+2*C)
-        return (.5 - .5*cos(pi*(-44 - that))) * approximation + (.5 - .5*cos(pi*(that + 45))) * exact
-    else:
-        S, C = fresnel(0.5*that/_sqrt_pi_3)
-        return cos(3./8*that**2)*(1+2*S) - sin(3./8*that**2)*(1+2*C)
-
 cpdef double Q_mix_v2(double that):
     """
     Q(that) = cos(3 that^2/8) (1 + 2 S) - sin(3 that^2/8) (1 + 2 C), with the Fresnel integrals
@@ -813,109 +732,6 @@ cpdef double Q_mix_v2(double that):
         # Here we use the Taylor expansion in the end
         return (-prefact/that + prefactfive/that**5 - prefactnine/that**9
                 + 2*sqrt(2)*cos(3*that**2/8 + pi/4))
-
-cpdef double dQ_dthat(double that):
-    """
-    Derivative dQ/dthat of :py:func:`Q_mix`.
-    Not used by the model, superseded by :py:func:`dQ_dthat_and_Q_v2`.
-
-    Args:
-        that (double): The rescaled time to the resonance, see :py:func:`that_func`
-
-    Returns:
-        double: dQ/dthat
-    """
-    # REDUNDANT
-    # This is a legacy function which is not being used
-    # in the computation
-    if that <= -45:
-        return four_sqrt_three_pi/that**2
-
-    cdef double S, C
-    cdef double fresnel_arg, sincosarg
-    cdef double cos_fact, sin_fact
-
-    cdef double approximation, exact, d_approximation, d_exact
-
-    cdef double fresnel_term_that
-
-    if that <= -44:
-
-        approximation = -four_sqrt_three_pi/that
-        d_approximation = four_sqrt_three_pi/that**2
-
-        fresnel_arg = 0.5*that/_sqrt_pi_3
-        S, C = fresnel(fresnel_arg)
-        sincosarg = 3./8*that**2
-        cos_fact = cos(sincosarg)
-        sin_fact = sin(sincosarg)
-        exact = cos_fact*(1+2*S) - sin_fact*(1+2*C)  # Q(x)
-        d_exact = -3./4. * that * (cos_fact*(1+2*C) + sin_fact*(1+2*S))  # dQ/dthat
-        return pi/2*(
-            sin(pi*(that + 45))*exact - sin(pi*(-that - 55))*approximation
-            ) + (.5 - .5*cos(pi*(-44 - that))) * d_approximation + (.5 - .5*cos(pi*(that + 45))) * d_exact
-
-    else:
-        fresnel_arg = 0.5*that/_sqrt_pi_3
-        S, C = fresnel(fresnel_arg)
-        sincosarg = 3./8*that**2
-        cos_fact = cos(sincosarg)
-        sin_fact = sin(sincosarg)
-        fresnel_term_that = -3/4. * that * (cos_fact*(1+2*C) + sin_fact*(1+2*S))  # dQ/dthat
-        return fresnel_term_that
-
-cpdef (double, double) dQ_dthat_and_Q(that):
-    """
-    Q(that) and its derivative, with the transition of :py:func:`Q_mix`.
-    Not used by the model, superseded by :py:func:`dQ_dthat_and_Q_v2`.
-
-    Args:
-        that (double): The rescaled time to the resonance, see :py:func:`that_func`
-
-    Returns:
-        (double, double): Q, dQ/dthat
-    """
-    if that <= -45:
-        return (-four_sqrt_three_pi/that, four_sqrt_three_pi/that**2)
-
-    cdef double S, C
-    cdef double fresnel_arg, sincosarg
-    cdef double cos_fact, sin_fact
-
-    cdef double approximation, exact, d_approximation, d_exact
-    cdef double transition, d_transition
-
-    cdef double fresnel_term, fresnel_term_that
-    if that <= -44:
-        approximation = -four_sqrt_three_pi/that
-        d_approximation = four_sqrt_three_pi/that**2
-
-        fresnel_arg = 0.5*that/_sqrt_pi_3
-        S, C = fresnel(fresnel_arg)
-        sincosarg = 3./8*that**2
-        cos_fact = cos(sincosarg)
-        sin_fact = sin(sincosarg)
-        exact = cos_fact*(1+2*S) - sin_fact*(1+2*C)  # Q(x)
-        d_exact = -3/4. * that * (cos_fact*(1+2*C) + sin_fact*(1+2*S))  # dQ/dthat
-        d_transition = (
-            pi/2*(sin(pi*(that + 45))*exact - sin(pi*(-that - 44))*approximation)
-            + (.5 - .5*cos(pi*(-44 - that)))
-            * d_approximation
-            + (.5 - .5*cos(pi*(that + 45)))
-            * d_exact
-        )
-        transition = (.5 - .5*cos(pi*(-44 - that))) * approximation + (.5 - .5*cos(pi*(that + 45))) * exact
-        return (transition, d_transition)
-
-    else:
-        fresnel_arg = 0.5*that/_sqrt_pi_3
-        S, C = fresnel(fresnel_arg)
-        sincosarg = 3./8*that**2
-        cos_fact = cos(sincosarg)
-        sin_fact = sin(sincosarg)
-        fresnel_term = cos_fact*(1+2*S) - sin_fact*(1+2*C)  # Q(x)
-        fresnel_term_that = -3/4. * that * (cos_fact*(1+2*C) + sin_fact*(1+2*S))  # dQ/dthat
-        return (fresnel_term, fresnel_term_that)
 
 cpdef (double, double) dQ_dthat_and_Q_v2(that):
 
@@ -1012,21 +828,6 @@ cpdef (double, double) dQ_dthat_and_Q_v2(that):
               - 3/sqrt(2)*sin(3*that**2/8 + pi/4)*that)
         return (Q, dQ)
 
-cpdef double x_func(double r, double omega_l, int l):
-    """
-    Ratio of the f-mode frequency to l times the Keplerian orbital frequency r^(-3/2),
-    x = omega_l r^(3/2) / l, without the spin-induced shift.
-    Not used by the model, see :py:func:`x_func_spin`.
-
-    Args:
-        r (double): The EOB separation in units of the total mass, r/M
-        omega_l (double): The f-mode angular frequency, in units of the total mass
-        l (int): The multipole, 2 or 3
-
-    Returns:
-        double: x
-    """
-    return omega_l/l*r**(3./2)
 
 cpdef double x_func_spin(double r, double omega_l, double spinshift, int l):
     """
@@ -1045,44 +846,6 @@ cpdef double x_func_spin(double r, double omega_l, double spinshift, int l):
     """
     return (omega_l + spinshift)/l*r**(3./2)
 
-cpdef double f(double x, double x2, double x53):
-    """
-    Non-resonant part of the effective Love number without spin shift,
-    f(x) = x^2 (1 / (x^2 - 1) + 5 / (6 (1 - x^(5/3)))), regular at x = 1, where the
-    perturbative expansion ``f_keffresonant_pert`` is used for abs(x - 1) < 1e-2.
-    Not used by the model, see :py:func:`f_spin`.
-
-    Args:
-        x (double): See :py:func:`x_func_spin`
-        x2 (double): x^2
-        x53 (double): x^(5/3)
-
-    Returns:
-        double: f(x)
-    """
-    if abs(x-1.) < 1e-2:
-        return f_keffresonant_pert(x-1.)
-    else:
-        return x2*(1./(x2-1.)+5./6/(1.-x53))
-
-cpdef double df(double x, double x2, double x53):
-    """
-    Derivative df/dx of :py:func:`f`, with the perturbative expansion
-    ``df_keffresonant_pert`` for abs(x - 1) < 1e-2.
-    Not used by the model, see :py:func:`df_spin`.
-
-    Args:
-        x (double): See :py:func:`x_func_spin`
-        x2 (double): x^2
-        x53 (double): x^(5/3)
-
-    Returns:
-        double: df/dx
-    """
-    if abs(x-1.) < 1e-2:
-        return df_keffresonant_pert(x-1.)
-    else:
-        return 2.*x*(-1./(x2 - 1.)/(x2 - 1.) + 5./6.*(1. - 1./6.*x53)/(1. - x53)/(1. - x53))
 
 cpdef double f_spin_pert(double z, double omegal, double spinshift):
     """

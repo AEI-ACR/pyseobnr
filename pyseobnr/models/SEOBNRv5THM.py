@@ -24,15 +24,15 @@ from ..eob.utils.containers import EOBParams
 from ..eob.utils.universal_relations import (
     LowestFmodeResonance,
     NSStoppingConditions,
-    SmoothTransitionFunction,
     UniversalRelationlambda3TidalVSlambda2Tidal,
-    UniversalRelationomega02TidalVSlambda2Tidalv2,
+    UniversalRelationomega02TidalVSlambda2Tidal,
     UniversalRelationomega03TidalVSlambda3Tidal,
     UniversalRelationQuadMonVSlambda2Tidal,
-    UniversalRelationSpinInducedHexadecupoleVSSpinInducedQuadrupole,
+    UniversalRelationSpinInducedHexadecapoleVSSpinInducedQuadrupole,
     UniversalRelationSpinInducedOctupoleVSSpinInducedQuadrupole,
     UniversalRelationSpinShiftomega02VSlambda2Tidal,
     UniversalRelationSpinShiftomega03VSlambda2Tidal,
+    smooth_step,
 )
 from ..eob.waveform.compute_hlms import (
     BNS_NQC_correction,
@@ -171,9 +171,8 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
             (reference frequency in Hz), ``lmax``, ``lmax_nyquist``, ``PA_order``,
             ``tol_PA``, ``rtol_ode``, ``atol_ode``, ``step_back``, ``DeltaT`` (overrides
             the NR-calibrated time between the reference point and the merger),
-            ``tau_phase``, ``extra_PN_terms``, ``extra_tidal_terms``,
-            ``dynamic_mode_flux`` and, for the frequency-domain version,
-            ``stationary_phase_approximation``, ``frequency_array`` and
+            ``tau_phase``, ``extra_PN_terms``, ``extra_tidal_terms`` and, for the
+            frequency-domain version, ``stationary_phase_approximation``, ``frequency_array`` and
             ``conditioning_tapers``.
         :param lambda2Tidal1: Quadrupolar adiabatic tidal deformability of the primary,
             :math:`\\Lambda_{2} = \\frac{2}{3} k_2 C^{-5}` with Love number :math:`k_2`
@@ -510,9 +509,9 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
         Re-initialize all parameters to make sure everything is reset.
 
         The EOB parameters are created with the tidal parameters
-        (``tidal_model=True``), and the flux options ``extra_PN_terms``,
-        ``extra_tidal_terms`` (tidal contributions to the modes and the flux) and
-        ``dynamic_mode_flux`` are read from the settings.
+        (``tidal_model=True``), and the flux options ``extra_PN_terms`` and
+        ``extra_tidal_terms`` (tidal contributions to the modes and the flux)
+        are read from the settings.
         """
         assert eob_pars is None
         super()._initialize_params(
@@ -532,9 +531,6 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
         )
         self.eob_pars.flux_params.extra_tidal_terms = self.settings.get(
             "extra_tidal_terms", True
-        )
-        self.eob_pars.flux_params.dynamic_mode_flux = self.settings.get(
-            "dynamic_mode_flux", False
         )
 
     def _validate_convention_parameters(self) -> None:
@@ -634,7 +630,7 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
         :py:mod:`pyseobnr.eob.utils.universal_relations`):
 
         * ``omega02Tidal`` from ``lambda2Tidal``
-          (:py:func:`~pyseobnr.eob.utils.universal_relations.UniversalRelationomega02TidalVSlambda2Tidalv2`),
+          (:py:func:`~pyseobnr.eob.utils.universal_relations.UniversalRelationomega02TidalVSlambda2Tidal`),
         * ``spinshiftomega02Tidal`` from ``lambda2Tidal``, the spin and ``omega02Tidal``
           (:py:func:`~pyseobnr.eob.utils.universal_relations.UniversalRelationSpinShiftomega02VSlambda2Tidal`),
         * ``lambda3Tidal`` from ``lambda2Tidal``
@@ -647,7 +643,7 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
           (:py:func:`~pyseobnr.eob.utils.universal_relations.UniversalRelationQuadMonVSlambda2Tidal`),
         * ``CBS3`` and ``CES4`` from ``CES2``
           (:py:func:`~pyseobnr.eob.utils.universal_relations.UniversalRelationSpinInducedOctupoleVSSpinInducedQuadrupole`,
-          :py:func:`~pyseobnr.eob.utils.universal_relations.UniversalRelationSpinInducedHexadecupoleVSSpinInducedQuadrupole`).
+          :py:func:`~pyseobnr.eob.utils.universal_relations.UniversalRelationSpinInducedHexadecapoleVSSpinInducedQuadrupole`).
 
         Each relation uses the values of the previous lines, whether given or computed.
         A body with ``lambda2Tidal = 0`` is a black hole: its f-mode frequencies, their
@@ -661,7 +657,7 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
 
         if lambda2Tidal1 > 0.0:
             if omega02Tidal1 is None:
-                self.omega02Tidal1 = UniversalRelationomega02TidalVSlambda2Tidalv2(
+                self.omega02Tidal1 = UniversalRelationomega02TidalVSlambda2Tidal(
                     lambda2Tidal1
                 )
             else:
@@ -714,7 +710,7 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
 
             if CES41 is None:
                 self.CES41 = (
-                    UniversalRelationSpinInducedHexadecupoleVSSpinInducedQuadrupole(
+                    UniversalRelationSpinInducedHexadecapoleVSSpinInducedQuadrupole(
                         CES21
                     )
                 )
@@ -732,7 +728,7 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
 
         if lambda2Tidal2 > 0.0:
             if omega02Tidal2 is None:
-                self.omega02Tidal2 = UniversalRelationomega02TidalVSlambda2Tidalv2(
+                self.omega02Tidal2 = UniversalRelationomega02TidalVSlambda2Tidal(
                     lambda2Tidal2
                 )
             else:
@@ -784,7 +780,7 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
 
             if CES42 is None:
                 self.CES42 = (
-                    UniversalRelationSpinInducedHexadecupoleVSSpinInducedQuadrupole(
+                    UniversalRelationSpinInducedHexadecapoleVSSpinInducedQuadrupole(
                         CES22
                     )
                 )
@@ -1057,7 +1053,7 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
                 self.t_attach_BBH = t_attach_BBH
 
                 # Transition between BNS and BBH case
-                scale = SmoothTransitionFunction(self.kappaT, a=0.0, b=20.0, flip=True)
+                scale = smooth_step(self.kappaT, a=0.0, b=20.0, flip=True)
                 # Transition between BNS and BBH case
                 t_attach = self.t_attach_BBH * scale + t_attach * (1 - scale)
                 self.t_attach = t_attach

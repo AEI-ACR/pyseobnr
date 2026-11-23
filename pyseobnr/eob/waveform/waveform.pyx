@@ -1172,10 +1172,11 @@ cpdef void compute_rho_coeffs(
         # just be defined with "=" since the coefficients are not
         # reset to 0 at every step.
         # These terms are taken from Quentin Henry's calculation
-        # derived from https://arxiv.org/pdf/1912.01920.pdf
+        # derived from https://arxiv.org/pdf/1912.01920.pdf.
         # We also include the spin induced multipole moments as given in the
         # supplementary material of https://arxiv.org/abs/2209.00374
-        # with the notation as used therein
+        # with the notation as used therein, as well as additional material from
+        # https://arxiv.org/abs/2412.14249.
         # Note that we put the contributions into the f_coeffs
         # whenever there is a 1/dm factor in the modes
 
@@ -2990,7 +2991,7 @@ cpdef compute_hlms(double[:, :] dynamics, EOBParams eob_pars):
         eob_pars.flux_params.f_coeffs_vh,
         eob_pars.flux_params.extra_PN_terms,
         eob_pars.flux_params.extra_tidal_terms,
-        eob_pars.tidal_params,  # None if extra_tidal_terms is False?
+        eob_pars.tidal_params,
         eob_pars.p_params.X_1,
         eob_pars.p_params.X_2
     )
@@ -3004,7 +3005,7 @@ cpdef compute_hlms(double[:, :] dynamics, EOBParams eob_pars):
         eob_pars.flux_params.delta_coeffs,
         eob_pars.flux_params.delta_coeffs_vh,
         eob_pars.flux_params.extra_tidal_terms,
-        eob_pars.tidal_params,  # None if extra_tidal_terms is False?
+        eob_pars.tidal_params,
         eob_pars.p_params.X_1,
         eob_pars.p_params.X_2,
     )
@@ -3086,8 +3087,8 @@ cpdef compute_hlms(double[:, :] dynamics, EOBParams eob_pars):
                 eob_pars.flux_params.delta_coeffs_vh,
                 False,
                 None,
-                eob_pars.p_params.X_1,
-                eob_pars.p_params.X_2
+                0,
+                0
             )
 
         for j in range(nb_modes):
@@ -3196,8 +3197,8 @@ cpdef compute_special_coeffs(
         eob_pars.flux_params.delta_coeffs_vh,
         False,
         None,
-        eob_pars.p_params.X_1,
-        eob_pars.p_params.X_2,
+        0,
+        0,
     )
 
     cdef int current_pn_limit = eob_pars.flux_params.PN_limit
