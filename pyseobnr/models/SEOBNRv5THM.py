@@ -1443,16 +1443,16 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
                         for key in self.start_idx_fft
                     )
                     # Step 9: interpolate the late-inspiral-modes onto the desired spacing
-                    FFT_start_idx = np.searchsorted(  # noqa: N806
-                        dynamics[:, 0], t_FFT_start
-                    )
-                    if dynamics[FFT_start_idx, 0] > t_FFT_start:
-                        FFT_start_idx -= 1
+                    # The last point of the dynamics at or before t_FFT_start.
                     # For short signals, or a mode that still chirps slowly at its
                     # SPA stop (wide SPA support), there is less than taper_length
                     # in front of the earliest FFT start: start the FFT with the
                     # dynamics instead of wrapping around to index -1
-                    FFT_start_idx = max(FFT_start_idx, 0)  # noqa: N806
+                    FFT_start_idx = max(  # noqa: N806
+                        int(np.searchsorted(dynamics[:, 0], t_FFT_start, side="right"))
+                        - 1,
+                        0,
+                    )
 
                     # Compute the fine grid: the samples of the time-domain model
                     # (dynamics[0, 0] + k delta_T) from FFT_start_idx on, so that the

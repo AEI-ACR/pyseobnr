@@ -71,7 +71,29 @@ def get_SPA_spline_fast(
 
     Returns:
         The SPA modes, the dynamics index from which on each mode is Fourier
-        transformed, and the SPA support (in M) at the stop of each mode.
+        transformed (5 supports before its SPA stop, the taper of the FFT not
+        included), and the SPA support (``2 sigma``, in M) at the stop of each
+        mode.
+
+    Notes:
+
+        The scheme follows Sec. II of [Haberland2026]_ (arXiv:2606.02690), with
+        numerical choices that differ from the ones written in the paper. With
+        :math:`\\sigma = \\frac{1}{\\sqrt{d\\omega/dt}}` the standard deviation of
+        the SPA integrand of a mode:
+
+        * the SPA support is ``2 sigma`` (paper, Eq. (11): ``3 sigma``);
+        * the SPA of a mode stops at the earliest of ``t_min`` (``t_attachment -
+          500 M`` in the model, as in the paper) and the point before its frequency
+          stops rising (as in the paper). If the merger is then closer than one
+          support (``2 sigma``) to that stop, the stop is moved back by 3 supports
+          (``6 sigma``). In Eq. (12) of the paper, the SPA instead stops at the
+          first time whose ``3 sigma`` support reaches the merger;
+        * the mode is Fourier transformed from 5 supports (``10 sigma``) before its
+          SPA stop, minus the length of the taper of the FFT (set by the model:
+          500 M, or one support if that is longer). In Eq. (21) of the paper the
+          FFT starts ``3 sigma + 2000 M`` before the SPA stop, the 2000 M being
+          the length of the taper: there is no 2000 M window in this implementation.
     """
 
     num_sparse_dynamics = np.size(t_old)
@@ -89,9 +111,6 @@ def get_SPA_spline_fast(
     intrp_amp = spline.cspline(num_sparse_dynamics)
     intrp_phase = spline.cspline(num_sparse_dynamics)
 
-    # We start with the 22-mode, as this is where we actually compute the
-    # adiabacity parameter and make the cut for the SPA
-
     # The FD waveform points of each mode
     result_SPA: dict[tuple[int, int], np.ndarray] = {}
     # The frequencies on which to evaluate each mode in FD
@@ -101,13 +120,13 @@ def get_SPA_spline_fast(
     # The SPA support at the stop of each mode
     support_fft: dict[tuple[int, int], float] = {}
 
-    # The stop_idx is set by either the adiabacity parameter becoming too big
-    # or us reaching the region which we would like to compute via the FFT
-    # due to the phenomenological pre-merger model
-    # searchsorted gives us the idx where t_old[stop_idx_time] >= t_min
-    stop_idx_time: int = np.searchsorted(t_old, t_min)
-    if t_min < t_old[stop_idx_time]:
-        stop_idx_time -= 1
+    # The SPA of every mode stops at t_min at the latest: this is the region
+    # which we would like to compute via the FFT due to the phenomenological
+    # pre-merger model (first condition of Eq. (12) in arXiv:2606.02690, with
+    # t_min = t_attachment - 500 M in the model). The per-mode conditions in the
+    # loop below can only move the stop earlier.
+    # The last point of the dynamics with t_old[stop_idx_time] <= t_min
+    stop_idx_time = int(np.searchsorted(t_old, t_min, side="right")) - 1
 
     for ell, m in modes_dict:
         item = modes_dict[(ell, m)]
@@ -154,27 +173,36 @@ def get_SPA_spline_fast(
             # The +1 is because we started from index 3 and want to be
             # conservative and want to stop before we run into issues
 
-        # Characteristic width (one std-dev, sigma = 1/sqrt(2*pi*df/dt)) of the SPA
-        # Gaussian integrand; sets how much extra we must keep for the FFT. Cf. the
-        # 3-sigma (~99% volume) SPA support in Eq. (11) of arXiv:2606.02690 (here the
-        # prefactor is 2, not 3).
+        # Characteristic width (2 times std-dev, where std-dev = sigma = 1/sqrt(2*pi*df/dt))
+        # of the SPA Gaussian integrand: sets how much extra we must keep for the FFT.
+        #
+        # Relates to the 3-sigma (~99% volume) SPA support in Eq. (11) of arXiv:2606.02690,
+        # but here the prefactor is 2, not 3 as in Eq. (11) of arXiv:2606.02690 (function _spa_support).
         integrand_support = _spa_support(result_dfrequency[stop_idx])
 
-        # If the merger enters the SPA integrand support the SPA waveform degrades,
-        # so step back by ~3 support widths. This is the "support reaches the merger"
-        # SPA-stop condition, cf. Eq. (12) of arXiv:2606.02690.
+        # If the merger is within the support (2 sigma) of the stop, the SPA
+        # waveform degrades there: move the stop back by 3 supports (6 sigma)
+        # and recompute the support at the new stop.
+        # Difference to the paper: in Eq. (12) of arXiv:2606.02690 the SPA stops
+        # at the first time whose 3 sigma support reaches the merger; here the
+        # condition is only tested at the stop found above, and answered by a
+        # fixed step back.
         if (t_attachment - t_old[stop_idx]) < integrand_support:
             ref = t_old[stop_idx]
             # (not before point 3, from where on df/dt > 0 is checked)
             stop_idx = max(np.searchsorted(t_old, (ref - 3 * integrand_support)), 3)
             integrand_support = _spa_support(result_dfrequency[stop_idx])
 
-        # Start the FFT segment a few support widths before the SPA stop so the
-        # transition frequency is faithfully resolved; cf. the FFT-start choice in
-        # Eq. (21) of arXiv:2606.02690 (an additional fixed taper in M is applied
-        # later, in the model / compute_tidal_tapering_v5T).
-        start_idx_fft[(ell, m)] = np.searchsorted(
-            t_old, (t_old[stop_idx] - 5 * integrand_support)
+        # The FFT of the mode is used from the SPA stop on. Its segment starts
+        # 5 supports (10 sigma) before the stop, so that the FFT is clean at the
+        # transition frequency. The model then starts the segment earlier still,
+        # by the length of the taper applied to its start (500 M, or one support
+        # if longer: see taper_length in SEOBNRv5THM and
+        # compute_fd_polarizations_via_spa_plus_fft).
+        # Difference to the paper: Eq. (21) of arXiv:2606.02690 starts the FFT
+        # 3 sigma + 2000 M before the SPA stop, the 2000 M being tapered.
+        start_idx_fft[(ell, m)] = int(
+            np.searchsorted(t_old, t_old[stop_idx] - 5 * integrand_support)
         )
         support_fft[(ell, m)] = integrand_support
 
@@ -187,7 +215,7 @@ def get_SPA_spline_fast(
         # This has to be contained in the dynamics due to the safe-guard in the
         # f_22_start, but we try to cut two data points to have better derivatives
         # in the spline
-        start_idx = np.max((np.searchsorted(result_frequency, f_new[0]) - 2, 0))
+        start_idx = max(int(np.searchsorted(result_frequency, f_new[0])) - 2, 0)
         start_ellm = 0
 
         # The m > 2 modes start above f_new[0], at their frequency at the start of
@@ -216,12 +244,14 @@ def get_SPA_spline_fast(
 
         # start_ellm + ind_max_SPA is the index of the new frequency array until
         # which we compute the SPA, so
-        # f_new[start_ellm + ind_max_SPA] <= f_max_SPA
-        # which is therefore the start of the FFT and our time reference
-        # SPA is on [f_new[start_ellm], f_new[start_ellm + ind_max_SPA]]
-        # (including f_new[start_ellm + ind_max_SPA])
-        # FFT is on (f_new[start_ellm + ind_max_SPA], f_new[-1]]
-        # (excluding f_new[start_ellm + ind_max_SPA])
+        # f_new[start_ellm + ind_max_SPA - 1] < f_max_SPA <= f_new[start_ellm + ind_max_SPA]
+        # and f_max_SPA is the start of the FFT.
+        #
+        # Our time reference:
+        # * SPA is on [f_new[start_ellm], f_new[start_ellm + ind_max_SPA])
+        #   (open on the right, hence excluding f_new[start_ellm + ind_max_SPA])
+        # * FFT is on [f_new[start_ellm + ind_max_SPA], f_new[-1]]
+        #   (including f_new[start_ellm + ind_max_SPA])
         ind_max_SPA = np.searchsorted(f_new[start_ellm:], f_max_SPA)
 
         frequencies_SPA[(ell, m)] = f_new[start_ellm : start_ellm + ind_max_SPA]
@@ -253,7 +283,7 @@ def get_SPA_spline_fast(
         if conditioning_tapers is not None:
             ampli_f *= conditioning_window(t_new - t_old[0], conditioning_tapers)
 
-        result_SPA[(ell, m)] = np.pad(ampli_f * np.exp(1j * (psi_f)), (start_ellm, 0))
+        result_SPA[(ell, m)] = np.pad(ampli_f * np.exp(1j * psi_f), (start_ellm, 0))
 
     return result_SPA, start_idx_fft, support_fft
 
@@ -280,7 +310,8 @@ def compute_fd_polarizations_via_spa_plus_fft(
         hlms_full: The full waveform modes of the tapered pre-merger waveform (corresponding to t_full)
         t_new: The fine equidistant dynamics time grid
         delta_T: The time step of both t_full and t_new
-        taper_length: The length of the tapering at the start of the FFT of each mode
+        taper_length: The length (in M) of the tapering at the start of the FFT of each
+            mode: the FFT segment of a mode starts this much before ``start_idx_fft``.
         t_attach: The attachment time of SEOBNRv5THM
         frequencies: The frequencies on which we want to evaluate the final FD waveform
         result_SPA: The FD waveform modes of the SPA evaluated on the frequencies up to the
@@ -295,11 +326,15 @@ def compute_fd_polarizations_via_spa_plus_fft(
     Returns:
         The FD waveform modes using SPA and FFT combined, evaluated on frequencies
     """
-    # Pre-compute the rising half-Hann taper applied to the start of each FFT
-    # segment (length `taper_length`, in M). This is the Hanning window of Eq. (14)
-    # in arXiv:2606.02690; the 2000 M, includes the Hann-taper of length
-    # `taper_length` (500 M from the model) as well as some extra time to have a
-    # smooth transition and avoid edge effects in the FFT
+    # Each mode is Fourier transformed on its own segment, which starts
+    # `taper_length` before the dynamics point `start_idx_fft` of the mode (itself
+    # 5 SPA supports = 10 sigma before the SPA stop, see get_SPA_spline_fast).
+    # The first `taper_length` of the segment is tapered with a rising half-Hann
+    # window, the Hanning window of Eq. (14) in arXiv:2606.02690, so that the
+    # taper ends where the 10 sigma margin begins.
+    # Difference to the paper: there, the taper and the step back from the SPA
+    # stop are 2000 M for all modes (Eq. (21)); here `taper_length` is set per
+    # mode by the model to 500 M, or to the SPA support at the stop if longer.
     waveform_modes = {}
     num_fine_waveform = np.size(t_full)
     for ell, m in hlms_full:
@@ -309,11 +344,11 @@ def compute_fd_polarizations_via_spa_plus_fft(
         if np.size(frequencies) > np.size(result_SPA[(ell, m)]):
 
             t_FFT_start = dynamics[start_idx_fft[ell, m], 0] - taper_length[(ell, m)]
-            start_idx_fft_ellm = np.searchsorted(t_new, t_FFT_start)
-            if t_new[start_idx_fft_ellm] > t_FFT_start:
-                start_idx_fft_ellm -= 1
-            # as for the FFT_start_idx of the model: never before the first sample
-            start_idx_fft_ellm = max(start_idx_fft_ellm, 0)
+            # The last sample with t_new <= t_FFT_start and, as for the
+            # FFT_start_idx of the model, never before the first sample
+            start_idx_fft_ellm = max(
+                int(np.searchsorted(t_new, t_FFT_start, side="right")) - 1, 0
+            )
 
             mode = hlms_full[(ell, m)][start_idx_fft_ellm:]
             N_filled = np.size(result_SPA[(ell, m)])
@@ -363,11 +398,9 @@ def compute_fd_polarizations_via_spa_plus_fft(
             only_pos_fd_full[int(next_pow2 / 2) :] = 0.0
 
             frequencies_to_evaluate = frequencies[N_filled:]
-            start_ellm = np.max(
-                (
-                    np.searchsorted(only_pos_freqs, frequencies[N_filled]) - 2,
-                    0,
-                )
+            start_ellm = max(
+                int(np.searchsorted(only_pos_freqs, frequencies[N_filled])) - 2,
+                0,
             )
 
             val_at_freq = CubicSpline(
