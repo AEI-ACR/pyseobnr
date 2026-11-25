@@ -15,7 +15,7 @@ from typing import Any
 
 import numpy as np
 from pygsl_lite import spline
-from scipy.fft import fftfreq, fft
+from scipy.fft import fft, fftfreq
 from scipy.interpolate import CubicSpline
 
 
@@ -30,7 +30,7 @@ def conditioning_window(dt: np.ndarray, tapers) -> np.ndarray:
     return window
 
 
-def _spa_support(dfrequency):
+def _spa_support(dfrequency: float) -> float:
     """Two standard deviations of the SPA integrand at a point with frequency
     derivative ``dfrequency``; infinite (no SPA, FFT only) if df/dt <= 0."""
     if dfrequency > 0:
@@ -43,28 +43,29 @@ def get_SPA_spline_fast(
     f_new: np.ndarray,
     modes_dict: dict[tuple[int, int], Any],
     phi_orb: np.ndarray,
-    adiabacity_epsilon: np.float64,
-    t_min: np.float64,
-    t_attachment: np.float64,
+    t_min: float,
+    t_attachment: float,
     conditioning_tapers=None,
-) -> tuple[dict, dict, dict]:
+) -> tuple[
+    dict[tuple[int, int], np.ndarray],
+    dict[tuple[int, int], int],
+    dict[tuple[int, int], float],
+]:
     """A way to generate the SPA FD waveform for each mode based on the sparse
     dynamics array, while checking some proxys for the accuracy of the SPA on
     the fly and terminating it appropriately to be then combined with the FFT
 
     Args:
-        t_old (np.ndarray): The times of the sparse dynamics grid
-        f_new (np.ndarray): The dense frequency grid on which we want to
+        t_old: The times of the sparse dynamics grid
+        f_new: The dense frequency grid on which we want to
             evaluate the FD waveform
-        modes_dict (dict[tuple[int, int], Any]): The modes evaluated on the
+        modes_dict: The modes evaluated on the
             sparse dynamics grid, corresponding to t_old
-        phi_orb (np.ndarray): The unwrapped orbital phase of the sparse
+        phi_orb: The unwrapped orbital phase of the sparse
             dynamics grid
-        adiabacity_epsilon (np.float64): The threshold for the phase and
-            amplitude adiabacity conditions
-        t_min (np.float64): The maximal time until which we would evaluate the
+        t_min: The maximal time until which we would evaluate the
             waveform to have the pre-merger model be contained in the FFT part
-        t_attachment (np.float64): The time of merger/peak of the 22-mode
+        t_attachment: The time of merger/peak of the 22-mode
         conditioning_tapers: The lengths of the start tapers of the time-domain
             conditioning (see :py:func:`conditioning_window`), or None for no taper
 
@@ -92,19 +93,19 @@ def get_SPA_spline_fast(
     # adiabacity parameter and make the cut for the SPA
 
     # The FD waveform points of each mode
-    result_SPA = {}
+    result_SPA: dict[tuple[int, int], np.ndarray] = {}
     # The frequencies on which to evaluate each mode in FD
     frequencies_SPA = {}
     # The idx from which we start the FFT for each mode
-    start_idx_fft = {}
+    start_idx_fft: dict[tuple[int, int], int] = {}
     # The SPA support at the stop of each mode
-    support_fft = {}
+    support_fft: dict[tuple[int, int], float] = {}
 
     # The stop_idx is set by either the adiabacity parameter becoming too big
     # or us reaching the region which we would like to compute via the FFT
     # due to the phenomenological pre-merger model
     # searchsorted gives us the idx where t_old[stop_idx_time] >= t_min
-    stop_idx_time = np.searchsorted(t_old, t_min)
+    stop_idx_time: int = np.searchsorted(t_old, t_min)
     if t_min < t_old[stop_idx_time]:
         stop_idx_time -= 1
 
@@ -228,7 +229,7 @@ def get_SPA_spline_fast(
         # Step 2: Interpolate all quantities to new frequency grid
         intrp_freq_time = spline.cspline(int(n_old))
         intrp_freq_time.init(
-            result_frequency[start_idx:(stop_idx)], t_old[start_idx:(stop_idx)]
+            result_frequency[start_idx:stop_idx], t_old[start_idx:stop_idx]
         )
 
         t_new = intrp_freq_time.eval_e_vector(frequencies_SPA[(ell, m)])
@@ -258,40 +259,41 @@ def get_SPA_spline_fast(
 
 
 def compute_fd_polarizations_via_spa_plus_fft(
-    t_full,
-    hlms_full,
-    t_new,
-    delta_T,
-    taper_length,
-    t_attach,
-    frequencies,
-    result_SPA,
-    start_idx_fft,
-    dynamics,
+    t_full: np.ndarray,
+    hlms_full: dict[tuple[int, int], np.ndarray],
+    t_new: np.ndarray,
+    delta_T: float,
+    taper_length: dict,
+    t_attach: float,
+    frequencies: np.ndarray,
+    result_SPA: dict[tuple[int, int], np.ndarray],
+    start_idx_fft: dict[tuple[int, int], int],
+    dynamics: np.ndarray,
     conditioning_tapers=None,
-):
+) -> dict:
     """The function to combine the SPA of the inspiral with the FFT of the
     late-inspiral, pre-merger and post-merger tapering for SEOBNRv5THM,
     performed mode-by-mode.
 
     Args:
-        t_full (np.ndarray): The equidistant time array of the tapered pre-merger waveform
-        hlms_full (dict): The full waveform modes of the tapered pre-merger waveform (corresponding to t_full)
-        t_new (np.ndarray): The fine equidistant dynamics time grid
-        delta_T (float): The time step of both t_full and t_new
-        taper_length (dict): The length of the tapering at the start of the FFT of each mode
-        t_attach (float): The attachment time of SEOBNRv5THM
-        frequencies (np.ndarray): The frequencies on which we want to evaluate the final FD waveform
-        result_SPA (dict): The FD waveform modes of the SPA evaluated on the frequencies up to the transition-frequency
-        start_idx_fft (dict): For each mode, the index of the dynamics from which on the mode is Fourier
+        t_full: The equidistant time array of the tapered pre-merger waveform
+        hlms_full: The full waveform modes of the tapered pre-merger waveform (corresponding to t_full)
+        t_new: The fine equidistant dynamics time grid
+        delta_T: The time step of both t_full and t_new
+        taper_length: The length of the tapering at the start of the FFT of each mode
+        t_attach: The attachment time of SEOBNRv5THM
+        frequencies: The frequencies on which we want to evaluate the final FD waveform
+        result_SPA: The FD waveform modes of the SPA evaluated on the frequencies up to the
+            transition-frequency
+        start_idx_fft: For each mode, the index of the dynamics from which on the mode is Fourier
             transformed, as returned by :py:func:`get_SPA_spline_fast`
-        dynamics (np.ndarray): The dynamics array (coarse and fine parts) from which the SPA was computed;
+        dynamics: The dynamics array (coarse and fine parts) from which the SPA was computed;
             only its time column is used
         conditioning_tapers: The lengths of the start tapers of the time-domain
             conditioning (see :py:func:`conditioning_window`), or None for no taper
 
     Returns:
-        waveform_modes (dict): The FD waveform modes using SPA and FFT combined, evaluated on frequencies
+        The FD waveform modes using SPA and FFT combined, evaluated on frequencies
     """
     # Pre-compute the rising half-Hann taper applied to the start of each FFT
     # segment (length `taper_length`, in M). This is the Hanning window of Eq. (14)
@@ -345,9 +347,6 @@ def compute_fd_polarizations_via_spa_plus_fft(
             # Pad with zeros at the end
             tapered_mode = np.pad(mode, (0, pad_width), mode="constant")
 
-            # plt.plot(tapered_mode)
-            # plt.show()
-
             frequencies_ellm = fftfreq(next_pow2, delta_T)
 
             t_shift = t_attach - t_new[start_idx_fft_ellm]
@@ -363,14 +362,6 @@ def compute_fd_polarizations_via_spa_plus_fft(
             only_pos_fd_full = mode_fd.copy()
             only_pos_fd_full[int(next_pow2 / 2) :] = 0.0
 
-            # plt.plot(frequencies_ellm, mode_fd)
-            # plt.plot(only_pos_freqs, only_pos_fd)
-            # plt.show()
-
-            # td_full = ifft(mode_fd)
-            # plt.plot(np.real(td_full) / self.delta_T)
-            # plt.show()
-
             frequencies_to_evaluate = frequencies[N_filled:]
             start_ellm = np.max(
                 (
@@ -379,44 +370,14 @@ def compute_fd_polarizations_via_spa_plus_fft(
                 )
             )
 
-            # amp = CubicSpline(only_pos_freqs[start_ellm:], np.abs(only_pos_fd[start_ellm:]))(frequencies_to_evaluate)
-
-            # phase = CubicSpline(only_pos_freqs[start_ellm:], np.unwrap(np.angle(only_pos_fd[start_ellm:])))(frequencies_to_evaluate)
-
-            Re = CubicSpline(
+            val_at_freq = CubicSpline(
                 only_pos_freqs[start_ellm:],
-                np.real(only_pos_fd[start_ellm:]),
+                only_pos_fd[start_ellm:],
             )(frequencies_to_evaluate)
-
-            Im = CubicSpline(
-                only_pos_freqs[start_ellm:],
-                np.imag(only_pos_fd[start_ellm:]),
-            )(frequencies_to_evaluate)
-
-            # plt.plot(only_pos_freqs[start_ellm:], np.real(only_pos_fd[start_ellm:]),label='Re FFT')
-            # plt.plot(frequencies_to_evaluate, Re, ls='--', label='Re interp')
-            # plt.show()
-
-            # plt.plot(only_pos_freqs[start_ellm:], np.imag(only_pos_fd[start_ellm:]),label='Im FFT')
-            # plt.plot(frequencies_to_evaluate, Im, ls='--', label='Im interp')
-            # plt.legend()
-            # plt.show()
-
-            # self.waveform_modes[f"{ell},{m}"] = np.concatenate((self.result_SPA[(ell, m)],
-            #                                             amp*np.exp(1j*phase)))
 
             waveform_modes[f"{ell},{m}"] = np.concatenate(
-                (result_SPA[(ell, m)], Re + 1j * Im)
+                (result_SPA[(ell, m)], val_at_freq)
             )
-
-            # plt.plot(only_pos_freqs, np.real(only_pos_fd), label='FFT')
-            # plt.plot(frequencies[:N_filled], np.real(self.result_SPA[(ell, m)]), label='SPA')
-            # plt.plot(frequencies, self.waveform_modes[f"{ell},{m}"], '--', label='combined')
-            # plt.xlim(0., frequencies[-1])
-            # plt.legend()
-            # plt.xlabel('$Mf$')
-            # # plt.axvline()
-            # plt.show()
 
         else:
             waveform_modes[f"{ell},{m}"] = result_SPA[(ell, m)]

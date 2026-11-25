@@ -1404,7 +1404,6 @@ class SEOBNRv5THM_opt(Model, SEOBNRv5ModelBase):  # noqa: N801
                     f_new=frequencies,
                     modes_dict=hlms_joined,
                     phi_orb=dynamics[:, 2],
-                    adiabacity_epsilon=0.01,
                     t_min=t_attach - 500,
                     t_attachment=t_attach,
                     conditioning_tapers=self.settings.get("conditioning_tapers"),
