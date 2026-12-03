@@ -415,7 +415,8 @@ def eccentric_anomaly_from_mean_anomaly(mean_anomaly: float, eccentricity: float
     res = fsolve(func, x0=mean_anomaly, full_output=True)
     if res[2] != 1:
         raise RuntimeError(f"An error occurred during the minimization: {res[3]}")
-    return float(res[0])
+
+    return float(res[0].item())
 
 
 def true_anomaly_from_eccentric_anomaly(eccentric_anomaly: float, eccentricity: float):
