@@ -254,8 +254,13 @@ def generate_modes_opt(
             By default (if set to ``None``) they are determined from ``lambda2Tidal1`` /
             ``lambda2Tidal2`` via quasi-universal relations, but each may be
             overridden by adding it to ``settings``. All are dimensionless and in units
-            of the mass of the respective body, and all are ignored for a body with
-            vanishing ``lambda2Tidal`` (black hole). See
+            of the mass of the respective body. For a body with vanishing
+            ``lambda2Tidal`` (black hole) those not given take their black-hole values.
+            Negative tidal deformabilities need the setting
+            ``allow_negative_tides=True``. Values that are given must be finite real
+            numbers, the f-mode frequencies at least 0 and the ``C`` coefficients
+            positive; a spin shift needs a non-zero f-mode frequency, and the shifted
+            frequency ``omega0lTidal + spinshiftomega0lTidal`` must be positive. See
             :py:class:`~pyseobnr.models.SEOBNRv5THM.SEOBNRv5THM_opt` for details.
 
             * ``omega02Tidal{1,2}`` -- angular frequency of the quadrupolar f-mode of
@@ -455,6 +460,7 @@ _default_params_LVK: Final = {
     "CBS32": None,
     "CES41": None,
     "CES42": None,
+    "allow_negative_tides": False,
     "distance": 100.0,
     "inclination": 0.0,
     "phi_ref": 0.0,
@@ -619,9 +625,15 @@ class GenerateWaveform:
         float deltaT:
             Time spacing, in seconds - Default: 1/2048 seconds
         float f_max:
-            Maximum frequency, in Hz - Default: 1024 Hz
+            Maximum frequency, in Hz - Default: the Nyquist frequency ``0.5 / deltaT``
+            (1024 Hz for the default ``deltaT``)
         float deltaF:
-            Frequency spacing, in Hz - Default: 0.125
+            Frequency spacing, in Hz - Default: 0 (estimated from the parameters)
+        np.ndarray frequency_array:
+            Frequencies, in Hz, at which
+            :py:meth:`generate_fd_polarizations_stationary_phase_approximation`
+            evaluates the waveform, strictly increasing - Default: equidistant grid on
+            ``[0, f_max]``
         list ModeArray:
         list mode_array:
             Mode content (only positive must be specified, e.g ``[(2,2),(2,1)]``).
@@ -712,11 +724,13 @@ class GenerateWaveform:
         lambda2Tidal1=0. :
             Dimensionless quadrupolar adiabatic tidal deformability of the primary,
             :math:`\\Lambda_2 = \\frac{2}{3} k_2 C^{-5}` (0 for a black hole, in which
-            case all other tidal parameters of the primary are ignored)
+            case the other tidal parameters of the primary that are not given take
+            their black-hole values; negative values need ``allow_negative_tides``)
         lambda2Tidal2=0. :
             Dimensionless quadrupolar adiabatic tidal deformability of the secondary
-            (0 for a black hole, in which case all other tidal parameters of the
-            secondary are ignored)
+            (0 for a black hole, in which case the other tidal parameters of the
+            secondary that are not given take their black-hole values; negative values
+            need ``allow_negative_tides``)
         omega02Tidal1=None :
             Angular frequency of the quadrupolar f-mode of the non-rotating primary in
             units of 1/m1, None for determination via quasi-universal relation, 0. for
@@ -771,6 +785,12 @@ class GenerateWaveform:
         CES42=None :
             Spin-induced hexadecapole coefficient (C_ES4) of the secondary,
             None for determination via quasi-universal relation, 1. for the black-hole value
+        allow_negative_tides=False :
+            Accept negative tidal deformabilities ``lambda2Tidal{1,2}`` and
+            ``lambda3Tidal{1,2}``, which otherwise raise a ``ValueError``. A body with
+            negative ``lambda2Tidal`` gets no quasi-universal relation: its other tidal
+            parameters take their black-hole values unless they are given. The model is
+            calibrated to numerical relativity only for non-negative deformabilities.
         str context:
             if set, modifies the default settings to the ones of that specific context.
             Currently the only supported context is ``LVK``, which is also the default.
@@ -942,7 +962,7 @@ class GenerateWaveform:
                 raise ValueError(f"{param} has to be an integer number!")
 
         # Only boolean parameters
-        for param in ["postadiabatic"]:
+        for param in ["postadiabatic", "allow_negative_tides"]:
             if param in parameters and (not isinstance(parameters[param], bool)):
                 raise ValueError(f"{param} has to be a boolean!")
 
@@ -965,10 +985,29 @@ class GenerateWaveform:
                 "Only one setting can be specified between ModeArray and mode_array."
             )
 
+        # Frequencies of generate_fd_polarizations_stationary_phase_approximation (only
+        # the ends are compared, to keep the check cheap for large arrays)
+        if "frequency_array" in parameters:
+            frequency_array = np.asarray(parameters["frequency_array"], dtype=float)
+            if (
+                frequency_array.ndim != 1
+                or frequency_array.size == 0
+                or frequency_array[-1] < frequency_array[0]
+            ):
+                raise ValueError(
+                    "frequency_array has to be a non-empty one-dimensional array of "
+                    "strictly increasing frequencies!"
+                )
+            parameters["frequency_array"] = frequency_array
+
         # Additional default value can be specified after the check
         # (would divide by 0 if deltaT is "False")
         if "f_max" not in parameters.keys():
             parameters["f_max"] = 0.5 / parameters["deltaT"]
+            if "frequency_array" in parameters:
+                parameters["f_max"] = max(
+                    parameters["f_max"], float(parameters["frequency_array"][-1])
+                )
 
         # Check frequencies
         for param in ["f22_start", "f_ref", "f_max", "deltaT", "distance"]:
@@ -1464,6 +1503,7 @@ class GenerateWaveform:
         if approx == "SEOBNRv5THM":
             for _key in _EXTRA_TIDAL_SETTINGS:
                 settings[_key] = self.parameters[_key]
+            settings["allow_negative_tides"] = self.parameters["allow_negative_tides"]
 
         times, h, self._model = generate_modes_opt(
             q,
@@ -2176,24 +2216,29 @@ class GenerateWaveform:
 
         Frequency grid:
 
-        * If ``frequency_array`` is present in the parameters, the waveform is
-          evaluated directly on it.
-        * Otherwise an equidistant grid on ``[0, f_max]`` with spacing
-          ``deltaF`` is built (``deltaF`` defaults to ``1/512`` Hz when unset or
-          ``0``); the waveform occupies the band ``[f22_start, f_max]`` and is
-          zero-padded elsewhere. ``deltaF`` may be adjusted so ``f_max / deltaF``
-          is an integer.
+        * If ``frequency_array`` is present in the parameters (strictly increasing),
+          the waveform is evaluated directly on it. ``f_max`` defaults to its highest
+          frequency if that is above ``0.5 / deltaT``.
+        * Otherwise an equidistant grid on ``[0, f_max]`` with spacing ``deltaF`` is
+          built. ``deltaF`` may be adjusted so ``f_max / deltaF`` is an integer. For
+          ``deltaF = 0``, ``1 / deltaF`` is the duration of the waveform from the
+          lowered start frequency (see below), estimated with the LAL time bounds and
+          rounded up to a power of 2 seconds.
+
+        On both grids the waveform occupies the band ``[f22_start, f_max]`` and is
+        zero at the other frequencies.
 
         Following the ``SimInspiralFD`` procedure, ``f22_start`` is internally
         lowered (extra inspiral) so the SPA is clean near the requested start
         frequency.
 
-        The late inspiral and merger are Fourier transformed from a time series
-        sampled at ``1 / deltaT``, but at least at ``2 f_max`` (4096 Hz for
-        ``f_max = 2048``); the output frequencies do not depend on it. For compact
-        systems whose merger frequency is close to or above ``f_max`` (e.g. BNS), a
-        smaller ``deltaT`` (``1/8192`` or ``1/16384`` s) reduces the aliasing of the
-        merger into the band, at a cost of a few per cent in run time.
+        The late inspiral and merger are Fourier transformed mode by mode from a time
+        series sampled at ``1 / deltaT``, but at least at ``2 f_max`` (4096 Hz for
+        ``f_max = 2048``); the output frequencies do not depend on it. Content above
+        this sampling rate is aliased into the band. A warning is logged when the
+        (2,2) merger frequency of the NR fit is above it; a smaller ``deltaT``
+        (``1/8192`` or ``1/16384`` s) then reduces the aliasing, at a cost of a few per
+        cent in run time.
 
         Returns
         -------
@@ -2205,10 +2250,11 @@ class GenerateWaveform:
 
         .. warning::
 
-            ``deltaF`` must be small enough to contain the full signal
-            (time-series duration ``= 1 / deltaF``); if it is too large the signal
-            is abruptly truncated. If ``f_max`` is below the ringdown frequency the
-            frequency-domain signal may be aliased.
+            ``deltaF`` does not truncate the signal: the model returns the spectrum of
+            the complete signal at the requested frequencies. If ``1 / deltaF`` is
+            shorter than the signal, its inverse Fourier transform on this grid wraps
+            the early inspiral around onto the merger. If ``f_max`` is below the
+            ringdown frequency the frequency-domain signal may be aliased.
         """
         # The working values of the SPA path (SPA flag, deltaT/deltaF, frequency
         # grids, f22_start lowered by the SimInspiralFD buffer) reach the model
@@ -2264,7 +2310,8 @@ class GenerateWaveform:
           (``SimInspiralFD`` procedure) and each mode carries the start tapers of the
           time-domain conditioning (``SimInspiralTDConditionStage1`` and ``2``) at the
           time at which it radiates at the frequency ``f``. The modes are zero below
-          ``f22_start``; the modes with ``m > 2`` start above it.
+          ``f22_start`` and above ``f_max``; the modes with ``m > 2`` start above
+          ``f22_start``.
 
         Returns
         -------
@@ -2356,77 +2403,6 @@ class GenerateWaveform:
         self.parameters["deltaT"] = deltaT
         self.parameters["deltaF"] = deltaF
 
-        equidistant_grid = False
-
-        if "frequency_array" not in self.parameters:
-            equidistant_grid = True
-
-            if deltaF == 0:
-                deltaF = 1.0 / 512
-
-            f_start = self.parameters["f22_start"]
-
-            # f_min tells us where the waveform starts to be complete, i.e.
-            # where all modes start to be fully contained in frequency
-
-            # We need to be careful about the start of the higher-order modes
-            f_min = f_start
-            f_max = fmax
-
-            # We potentially change the deltaF here, such that
-            # f_max is contained in the full frequency grid [0, f_max]
-            # we need this to have consistency between the frequency grid and
-            # the full frequency grid later on
-
-            full_size = int(np.round(f_max / deltaF))
-            deltaF = f_max / full_size
-            f_end = f_max  # np.min((f_max, 2048.))
-
-            # This is the index just below f_min in the full frequency grid
-            # (excluding f_min, i.e. start_zeros * deltaF < f_min)
-            start_zeros = int(np.ceil(f_min / deltaF - 1))
-            # This is the index just below f_end in the full frequency grid
-            # (including f_end, i.e. end_zeros * deltaF <= f_min)
-            end_zeros = int(np.floor(f_end / deltaF))
-
-            # The number of frequency points we want to evaluate the
-            # FD waveform on
-            self.parameters["frequency_array"] = np.linspace(
-                (start_zeros + 1) * deltaF,
-                end_zeros * deltaF,
-                end_zeros - start_zeros,
-            )
-
-            # This is to write the FD waveform into a full frequency
-            # grid from [0, fmax]
-            self.parameters["full_frequency_grid"] = np.linspace(
-                0.0, f_max, full_size + 1
-            )
-
-            # This way we have
-            # self.parameters["full_frequency_grid"][start_zeros+1:end_zeros+1]
-            #         ==
-            # self.parameters["frequency_array"]
-        else:
-            f_min = self.parameters["frequency_array"][0]
-            f_start = self.parameters["f22_start"]
-
-            frequency_grid_starts_earlier_than_f22_start = False
-            if f_min < f_start:
-                self.parameters["full_frequency_grid"] = self.parameters[
-                    "frequency_array"
-                ]
-                frequency_grid_starts_earlier_than_f22_start = True
-                start_idx = np.searchsorted(self.parameters["frequency_array"], f_start)
-                if self.parameters["frequency_array"][start_idx] < f_start:
-                    start_idx += 1
-                self.parameters["frequency_array"] = self.parameters[
-                    "full_frequency_grid"
-                ][start_idx:]
-
-            # f_end = self.parameters["f_max"]
-
-        # Generate conditioned TD polarizations
         # General SimInspiralFD procedure, with extra time at the beginning
         extra_time_fraction = (
             0.1  # fraction of waveform duration to add as extra time for tapering
@@ -2461,13 +2437,86 @@ class GenerateWaveform:
         # frequency is close to merger (and is sweeping rapidly): this is a few cycles
         # at the low frequency
         textra = extra_cycles / f_min
+        # duration of the waveform from the new lower frequency
+        duration = (1.0 + extra_time_fraction) * tchirp + tmerge + textra
         # compute a new lower frequency
         fstart = lalsim.SimInspiralChirpStartFrequencyBound(
-            (1.0 + extra_time_fraction) * tchirp + tmerge + textra,
+            duration,
             m1 * lal.MSUN_SI,
             m2 * lal.MSUN_SI,
         )
 
+        equidistant_grid = False
+
+        if "frequency_array" not in self.parameters:
+            equidistant_grid = True
+
+            if deltaF == 0:
+                # the duration rounded up to a power of 2 seconds
+                deltaF = 2.0 ** -np.ceil(np.log2(duration))
+
+            f_start = self.parameters["f22_start"]
+
+            # f_start tells us where the waveform starts to be complete, i.e.
+            # where all modes start to be fully contained in frequency
+
+            # We need to be careful about the start of the higher-order modes
+            f_max = fmax
+
+            # We potentially change the deltaF here, such that
+            # f_max is contained in the full frequency grid [0, f_max]
+            # we need this to have consistency between the frequency grid and
+            # the full frequency grid later on
+
+            full_size = int(np.round(f_max / deltaF))
+            deltaF = f_max / full_size
+            f_end = f_max  # np.min((f_max, 2048.))
+
+            # This is the index just below f_start in the full frequency grid
+            # (excluding f_start, i.e. start_zeros * deltaF < f_start)
+            start_zeros = int(np.ceil(f_start / deltaF - 1))
+            # This is the index just below f_end in the full frequency grid
+            # (including f_end, i.e. end_zeros * deltaF <= f_min)
+            end_zeros = int(np.floor(f_end / deltaF))
+
+            # The number of frequency points we want to evaluate the
+            # FD waveform on
+            self.parameters["frequency_array"] = np.linspace(
+                (start_zeros + 1) * deltaF,
+                end_zeros * deltaF,
+                end_zeros - start_zeros,
+            )
+
+            # This is to write the FD waveform into a full frequency
+            # grid from [0, fmax]
+            self.parameters["full_frequency_grid"] = np.linspace(
+                0.0, f_max, full_size + 1
+            )
+
+            # This way we have
+            # self.parameters["full_frequency_grid"][start_zeros+1:end_zeros+1]
+            #         ==
+            # self.parameters["frequency_array"]
+        else:
+            # The waveform is zero outside [f22_start, f_max]; it is evaluated at the
+            # frequencies of the band only. The Fourier transform of the merger covers
+            # them, as it is sampled at least at 2 f_max
+            self.parameters["full_frequency_grid"] = self.parameters["frequency_array"]
+            start_idx = np.searchsorted(
+                self.parameters["full_frequency_grid"], self.parameters["f22_start"]
+            )
+            end_idx = np.searchsorted(
+                self.parameters["full_frequency_grid"], fmax, side="right"
+            )
+            if start_idx == end_idx:
+                raise ValueError(
+                    "No frequency of frequency_array lies between f22_start and f_max!"
+                )
+            self.parameters["frequency_array"] = self.parameters["full_frequency_grid"][
+                start_idx:end_idx
+            ]
+
+        # Generate the modes from the lower frequency
         self.parameters["f22_start"] = fstart
         # The model tapers the start of its modes as SimInspiralTDConditionStage1
         # and 2 taper the time-domain waveform in generate_fd_polarizations
@@ -2481,9 +2530,7 @@ class GenerateWaveform:
         if modes_only:
             if equidistant_grid:
                 return hlm_dict, self.parameters["full_frequency_grid"], start_zeros + 1
-            if frequency_grid_starts_earlier_than_f22_start:
-                return hlm_dict, self.parameters["full_frequency_grid"], start_idx
-            return hlm_dict, self.parameters["frequency_array"], 0
+            return hlm_dict, self.parameters["full_frequency_grid"], start_idx
 
         incl = self.parameters["inclination"]
         # Swapped masses are a pi rotation in the orbital plane; the SPA modes are
@@ -2534,9 +2581,9 @@ class GenerateWaveform:
 
             return hptilde, hctilde, self.parameters["full_frequency_grid"]
         else:
-            if frequency_grid_starts_earlier_than_f22_start:
-                hp_new = np.concatenate((np.zeros(start_idx, np.complex128), hp))
-                hc_new = np.concatenate((np.zeros(start_idx, np.complex128), hc))
-                return hp_new, hc_new, self.parameters["full_frequency_grid"]
-            else:
-                return hp, hc, self.parameters["frequency_array"]
+            zeros = (start_idx, len(self.parameters["full_frequency_grid"]) - end_idx)
+            return (
+                np.pad(hp, zeros),
+                np.pad(hc, zeros),
+                self.parameters["full_frequency_grid"],
+            )
