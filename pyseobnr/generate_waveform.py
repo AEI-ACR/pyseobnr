@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import numbers
 import warnings
 from contextlib import contextmanager
@@ -13,17 +14,28 @@ import numpy as np
 from .eob.hamiltonian.Ham_align_a6_apm_AP15_DP23_gaugeL_Tay_C import (
     Ham_align_a6_apm_AP15_DP23_gaugeL_Tay_C as Ham_aligned_opt,
 )
+from .eob.hamiltonian.Ham_align_v5T import Ham_align_DT_C as HamTidalAlignedSpin
 from .eob.hamiltonian.Ham_AvgS2precess_simple_cython_PA_AD import (
     Ham_AvgS2precess_simple_cython_PA_AD as Ham_prec_pa_cy,
 )
 from .eob.utils.utils_eccentric import rel_anomaly_from_mean_anomaly
 from .eob.waveform.waveform import SEOBNRv5RRForce
 from .eob.waveform.waveform_ecc import SEOBNRv5RRForceEcc
-from .models import SEOBNRv5EHM, SEOBNRv5HM
+from .models import SEOBNRv5EHM, SEOBNRv5HM, SEOBNRv5THM
 from .models.model import Model
 
 #: Supported approximants
-SupportedApproximants = Literal["SEOBNRv5HM", "SEOBNRv5PHM", "SEOBNRv5EHM"]
+SupportedApproximants = Literal[
+    "SEOBNRv5HM",
+    "SEOBNRv5PHM",
+    "SEOBNRv5EHM",
+    "SEOBNRv5THM",
+]
+
+#: Indicates the context used for initializing the default parameters
+#:
+#: The default parameters are the ones not specified by the user.
+SupportedParameterContext = Literal["LVK"]
 
 
 def generate_prec_hpc_opt(
@@ -155,7 +167,7 @@ def _check_spins(
     ):  # chi2 is correct here
         raise ValueError("Boolean spin values unsupported")
 
-    if approximant in ["SEOBNRv5HM", "SEOBNRv5EHM"] and (
+    if approximant in ["SEOBNRv5HM", "SEOBNRv5EHM", "SEOBNRv5THM"] and (
         (np.abs(chi1_[:2]).max() > 1e-10) or (np.abs(chi2_[:2]).max() > 1e-10)
     ):
         raise ValueError(
@@ -171,6 +183,29 @@ def _check_spins(
     )
 
 
+# Tidal parameters (beyond the quadrupolar deformabilities ``lambda2Tidal*``)
+# that are fixed by quasi-universal relations by default but may be overridden
+# through the ``settings`` dictionary for the ``SEOBNRv5THM`` model.
+_EXTRA_TIDAL_SETTINGS: tuple[str, ...] = (
+    "omega02Tidal1",
+    "omega02Tidal2",
+    "spinshiftomega02Tidal1",
+    "spinshiftomega02Tidal2",
+    "lambda3Tidal1",
+    "lambda3Tidal2",
+    "omega03Tidal1",
+    "omega03Tidal2",
+    "spinshiftomega03Tidal1",
+    "spinshiftomega03Tidal2",
+    "CES21",
+    "CES22",
+    "CBS31",
+    "CBS32",
+    "CES41",
+    "CES42",
+)
+
+
 def generate_modes_opt(
     q: float,
     chi1: Union[float, np.ndarray],
@@ -179,12 +214,13 @@ def generate_modes_opt(
     omega_ref: float | None = None,
     eccentricity: float | None = None,
     rel_anomaly: float | None = None,
+    lambda2Tidal1: float = 0.0,
+    lambda2Tidal2: float = 0.0,
     approximant: SupportedApproximants = "SEOBNRv5HM",
     settings: Dict[Any, Any] = None,
     debug: bool = False,
 ) -> tuple[np.ndarray, np.ndarray] | tuple[np.ndarray, np.ndarray, Model]:
-    """
-    Compute the GW waveform modes for the given configuration and approximant.
+    """Compute the GW waveform modes for the given configuration and approximant.
 
     Args:
         q (float): Mass ratio >=1
@@ -201,10 +237,52 @@ def generate_modes_opt(
         rel_anomaly (float, optional): Relativistic anomaly. Radial phase
             which parametrizes the orbit within the Keplerian (relativistic)
             parametrization. Defaults to 0 (periastron)
+        lambda2Tidal1 (float, optional):
+            Dimensionless quadrupolar adiabatic tidal deformability of the primary,
+            :math:`\\Lambda_2 = \\frac{2}{3} k_2 C^{-5}`, used by ``SEOBNRv5THM``.
+            Defaults to 0 (black hole)
+        lambda2Tidal2 (float, optional):
+            Dimensionless quadrupolar adiabatic tidal deformability of the secondary,
+            used by ``SEOBNRv5THM``. Defaults to 0 (black hole)
         approximant (SupportedApproximants, optional): The approximant to use.
             Defaults to "SEOBNRv5HM"
-        settings (Dict[Any,Any], optional): Additional settings to pass to
-            model. Defaults to ``None``
+        settings (Dict[Any,Any], optional): Additional settings to pass to the
+            model. Defaults to ``None``.
+
+            For the tidal approximant ``SEOBNRv5THM`` this dictionary is also
+            where all tidal parameters *other than the quadrupolar deformabilities* live.
+            By default (if set to ``None``) they are determined from ``lambda2Tidal1`` /
+            ``lambda2Tidal2`` via quasi-universal relations, but each may be
+            overridden by adding it to ``settings``. All are dimensionless and in units
+            of the mass of the respective body. For a body with vanishing
+            ``lambda2Tidal`` (black hole) those not given take their black-hole values.
+            Negative tidal deformabilities need the setting
+            ``allow_negative_tides=True``. Values that are given must be finite real
+            numbers, the f-mode frequencies at least 0 and the ``C`` coefficients
+            positive; a spin shift needs a non-zero f-mode frequency, and the shifted
+            frequency ``omega0lTidal + spinshiftomega0lTidal`` must be positive. See
+            :py:class:`~pyseobnr.models.SEOBNRv5THM.SEOBNRv5THM_opt` for details.
+
+            * ``omega02Tidal{1,2}`` -- angular frequency of the quadrupolar f-mode of
+              the non-rotating star; ``0.`` for adiabatic tides.
+            * ``spinshiftomega02Tidal{1,2}`` -- spin-induced shift of the
+              quadrupolar f-mode frequency (the resonance is at
+              ``omega02Tidal + spinshiftomega02Tidal``); ``0.`` to ignore this effect.
+            * ``lambda3Tidal{1,2}`` -- octupolar adiabatic tidal deformability;
+              ``0.`` to switch off octupolar adiabatic tides.
+            * ``omega03Tidal{1,2}`` -- octupolar f-mode resonance frequency;
+              ``0.`` for adiabatic tides.
+            * ``spinshiftomega03Tidal{1,2}`` -- spin-induced shift of the
+              octupolar f-mode resonance; ``0.`` to ignore this effect.
+            * ``CES2{1,2}`` -- spin-induced quadrupole-monopole coefficient
+              (kappa_i); ``1.`` for the black-hole value.
+            * ``CBS3{1,2}`` -- spin-induced octupole coefficient; ``1.`` for
+              the black-hole value.
+            * ``CES4{1,2}`` -- spin-induced hexadecapole coefficient; ``1.``
+              for the black-hole value.
+
+            ``SEOBNRv5THM`` returns the (2,2), (2,1), (3,3) and (4,4) modes unless
+            ``return_modes`` is set.
         debug (bool, optional): Run in debug mode. Defaults to False
 
     Raises:
@@ -272,6 +350,45 @@ def generate_modes_opt(
         )
         model()
 
+    elif approximant == "SEOBNRv5THM":
+        # Non-spinning Hamiltonian
+        # For testing now, we just call SEOBNRv5HM as well to get the NQCs
+        # _, _, BBH_model = generate_modes_opt(q,chi1,chi2,
+        #                                     0.0155, approximant='SEOBNRv5HM',
+        #                                     settings={'return_modes':[(2,2)]},
+        #                                     debug=True,)
+
+        RR_f = SEOBNRv5RRForce()
+        # Extra tidal parameters default to None (-> quasi-universal relations)
+        # and are overridden by anything the user set in ``settings`` (cf. the
+        # ``default_params | parameters`` merge used elsewhere). The remaining,
+        # non-tidal settings are forwarded to the model unchanged.
+        settings_in = settings or {}
+        extra_tidal = dict.fromkeys(_EXTRA_TIDAL_SETTINGS)  # all None
+        model_settings = {}
+
+        for name, value in settings_in.items():
+            if name in _EXTRA_TIDAL_SETTINGS:
+                extra_tidal[name] = value
+            else:
+                model_settings[name] = value
+
+        model_settings = model_settings or None  # pass None, not {}, when empty
+        model = SEOBNRv5THM.SEOBNRv5THM_opt(
+            q,
+            chi1_z,
+            chi2_z,
+            omega_start,
+            HamTidalAlignedSpin,
+            RR_f,
+            settings=model_settings,
+            lambda2Tidal1=lambda2Tidal1,
+            lambda2Tidal2=lambda2Tidal2,
+            BBH_model=None,
+            **extra_tidal,
+        )
+        model()
+
     elif approximant == "SEOBNRv5EHM":
         if eccentricity is None:
             eccentricity = 0.0
@@ -313,6 +430,143 @@ class _Conditioning2:
     extra_time_fraction: float
     tchirp: float
     textra: float
+
+
+#: Default values of the parameters in the ``LVK`` context
+_default_params_LVK: Final = {
+    "spin1x": 0.0,
+    "spin1y": 0.0,
+    "spin1z": 0.0,
+    "spin2x": 0.0,
+    "spin2y": 0.0,
+    "spin2z": 0.0,
+    "eccentricity": 0.0,
+    "anomaly_approximant": "Newtonian",
+    "lambda2Tidal1": 0.0,
+    "lambda2Tidal2": 0.0,
+    "omega02Tidal1": None,
+    "omega02Tidal2": None,
+    "spinshiftomega02Tidal1": None,
+    "spinshiftomega02Tidal2": None,
+    "lambda3Tidal1": None,
+    "lambda3Tidal2": None,
+    "omega03Tidal1": None,
+    "omega03Tidal2": None,
+    "spinshiftomega03Tidal1": None,
+    "spinshiftomega03Tidal2": None,
+    "CES21": None,
+    "CES22": None,
+    "CBS31": None,
+    "CBS32": None,
+    "CES41": None,
+    "CES42": None,
+    "allow_negative_tides": False,
+    "distance": 100.0,
+    "inclination": 0.0,
+    "phi_ref": 0.0,
+    "f22_start": 20.0,
+    "deltaT": 1.0 / 2048.0,
+    "deltaF": 0.0,
+    "ModeArray": None,
+    "mode_array": None,
+    "approximant": "SEOBNRv5HM",
+    "conditioning": 2,
+    "polarizations_from_coprec": True,
+    "initial_conditions": "adiabatic",
+    "initial_conditions_postadiabatic_type": "analytic",
+    "postadiabatic": True,
+    "postadiabatic_type": "analytic",
+    "r_size_input": 12,
+    "dA_dict": {
+        "2,2": 0.0,
+        "2,1": 0.0,
+        "3,3": 0.0,
+        "3,2": 0.0,
+        "4,4": 0.0,
+        "4,3": 0.0,
+        "5,5": 0.0,
+    },
+    "dw_dict": {
+        "2,2": 0.0,
+        "2,1": 0.0,
+        "3,3": 0.0,
+        "3,2": 0.0,
+        "4,4": 0.0,
+        "4,3": 0.0,
+        "5,5": 0.0,
+    },
+    "dTpeak": 0.0,
+    "da6": 0.0,
+    "ddSO": 0.0,
+    "domega_dict": {
+        "2,2": 0.0,
+        "2,1": 0.0,
+        "3,3": 0.0,
+        "3,2": 0.0,
+        "4,4": 0.0,
+        "4,3": 0.0,
+        "5,5": 0.0,
+    },
+    "dtau_dict": {
+        "2,2": 0.0,
+        "2,1": 0.0,
+        "3,3": 0.0,
+        "3,2": 0.0,
+        "4,4": 0.0,
+        "4,3": 0.0,
+        "5,5": 0.0,
+    },
+    "tol_PA": 1e-11,
+    "rtol_ode": 1e-11,
+    "atol_ode": 1e-12,
+    "deltaT_sampling": False,
+    "omega_prec_deviation": True,
+    # enabled by logic when the approximant is the correct one
+    "enable_antisymmetric_modes": False,
+    # filled by logic depending on the user provided information
+    # "antisymmetric_modes": [(2, 2), (3, 3), (4, 4)],
+    # "antisymmetric_modes_hm": True,
+    "ivs_mrd": None,
+    "antisymmetric_fits_version": 240417,
+    "gwsignal_environment": False,
+    "convention_coprecessing_phase22_set_to_0_at_reference_frequency": False,
+    "convention_t0_set_to_0_at_coprecessing_amplitude22_peak": False,
+    "stationary_phase_approximation": False,
+}
+
+# Parameters that are supported but do not appear in ``_default_params_LVK``:
+# required inputs, frequency bounds that are derived/defaulted further
+# below, optional mode-selection settings, the eccentric-only parameters
+# defaulted in ``_validate_eccentricity_parameters`` and the inputs of the
+# SEOBNRv5THM stationary phase approximation path.
+# Check for future parameters
+_supported_extra_params: Final = {
+    "mass1",
+    "mass2",
+    "condition",
+    "f_ref",
+    "f_max",
+    "f_min",
+    "lmax",
+    "lmax_nyquist",
+    "return_coprec",
+    "coprecessing_modes_only",
+    "rel_anomaly",
+    "mean_anomaly",
+    "radial_anomaly_type",
+    "EccIC",
+    "t_backwards",
+    "secular_bwd_int",
+    "warning_bwd_int",
+    "warning_secular_bwd_int",
+    "antisymmetric_modes",
+    "antisymmetric_modes_hm",
+    "frequency_array",
+    "conditioning_tapers",
+}
+
+# Parameters that can be set but are ignored: those would not yield a warning
+_ignored_parameters: Final = {"longAscNodes"}
 
 
 class GenerateWaveform:
@@ -371,13 +625,19 @@ class GenerateWaveform:
         float deltaT:
             Time spacing, in seconds - Default: 1/2048 seconds
         float f_max:
-            Maximum frequency, in Hz - Default: 1024 Hz
+            Maximum frequency, in Hz - Default: the Nyquist frequency ``0.5 / deltaT``
+            (1024 Hz for the default ``deltaT``)
         float deltaF:
-            Frequency spacing, in Hz - Default: 0.125
+            Frequency spacing, in Hz - Default: 0 (estimated from the parameters)
+        np.ndarray frequency_array:
+            Frequencies, in Hz, at which
+            :py:meth:`generate_fd_polarizations_stationary_phase_approximation`
+            evaluates the waveform, strictly increasing - Default: equidistant grid on
+            ``[0, f_max]``
         list ModeArray:
         list mode_array:
             Mode content (only positive must be specified, e.g ``[(2,2),(2,1)]``).
-            Defaults to ``None`` (all modes, see notes below).
+            Defaults to ``None`` (default modes of the approximant, see notes below).
 
         dict domega_dict:
             The non-GR fractional deviation to the frequencies for each mode.
@@ -417,7 +677,7 @@ class GenerateWaveform:
             Defaults to ``True``.
         str postadiabatic_type:
             Either ``analytic`` (default) or ``numeric``. Used only when ``postadiabatic``
-            is ``True``.
+            is ``True``. ``SEOBNRv5THM`` supports only ``analytic``.
         float tol_PA:
             Tolerance for the root finding routine in case ``postadiabatic_type="numeric"``
             is used. Defaults to 1e-11.
@@ -436,9 +696,11 @@ class GenerateWaveform:
             anti-symmetric modes corrections. Overrides ``antisymmetric_modes``.
 
         str approximant:
-            * ``SEOBNRv5HM`` (default)
-            * ``SEOBNRv5PHM``
-            * ``SEOBNRv5EHM``
+            * ``SEOBNRv5HM`` (default): aligned-spin binary black holes [SEOBNRv5HM]_
+            * ``SEOBNRv5PHM``: precessing binary black holes
+            * ``SEOBNRv5EHM``: eccentric, aligned-spin binary black holes [Gamboa2024b]_
+            * ``SEOBNRv5THM``: aligned-spin binary neutron stars, with the tidal
+              parameters below [Haberland2025]_
 
         float rtol_ode:
             Relative tolerance of the ODE integrators. Defaults to 1e-11.
@@ -459,11 +721,94 @@ class GenerateWaveform:
             where the 0 of the time array is set to when the amplitude of the 2,2 mode
             is at its peak.
 
+        lambda2Tidal1=0. :
+            Dimensionless quadrupolar adiabatic tidal deformability of the primary,
+            :math:`\\Lambda_2 = \\frac{2}{3} k_2 C^{-5}` (0 for a black hole, in which
+            case the other tidal parameters of the primary that are not given take
+            their black-hole values; negative values need ``allow_negative_tides``)
+        lambda2Tidal2=0. :
+            Dimensionless quadrupolar adiabatic tidal deformability of the secondary
+            (0 for a black hole, in which case the other tidal parameters of the
+            secondary that are not given take their black-hole values; negative values
+            need ``allow_negative_tides``)
+        omega02Tidal1=None :
+            Angular frequency of the quadrupolar f-mode of the non-rotating primary in
+            units of 1/m1, None for determination via quasi-universal relation, 0. for
+            adiabatic tides. The resonance is at ``omega02Tidal1 + spinshiftomega02Tidal1``.
+        omega02Tidal2=None :
+            Angular frequency of the quadrupolar f-mode of the non-rotating secondary in
+            units of 1/m2, None for determination via quasi-universal relation, 0. for
+            adiabatic tides
+        spinshiftomega02Tidal1=None :
+            Spin-induced shift of the quadrupolar f-mode resonance of primary in units of m1,
+            None for determination via quasi-universal relation, 0. for ignorance of this effect
+        spinshiftomega02Tidal2=None :
+            Spin-induced shift of the quadrupolar f-mode resonance of secondary in units of m2,
+            None for determination via quasi-universal relation, 0. for ignorance of this effect
+        lambda3Tidal1=None :
+            Octupolar adiabatic tidal deformability of primary in units of m1, None for
+            determination from lambda2Tidal1 via quasi-universal relation, 0. to switch off
+            octupolar adiabatic tides
+        lambda3Tidal2=None :
+            Octupolar adiabatic tidal deformability of secondary in units of m2, None for
+            determination from lambda2Tidal2 via quasi-universal relation, 0. to switch off
+            octupolar adiabatic tides
+        omega03Tidal1=None :
+            Angular frequency of the octupolar f-mode of the non-rotating primary in
+            units of 1/m1, None for determination via quasi-universal relation, 0. for
+            adiabatic tides
+        omega03Tidal2=None :
+            Angular frequency of the octupolar f-mode of the non-rotating secondary in
+            units of 1/m2, None for determination via quasi-universal relation, 0. for
+            adiabatic tides
+        spinshiftomega03Tidal1=None :
+            Spin-induced shift of the octupolar f-mode resonance of primary in units of m1,
+            None for determination via quasi-universal relation, 0. for ignorance of this effect
+        spinshiftomega03Tidal2=None :
+            Spin-induced shift of the octupolar f-mode resonance of secondary in units of m2,
+            None for determination via quasi-universal relation, 0. for ignorance of this effect
+        CES21=None :
+            Spin-induced quadrupole-monopole coefficient (C_ES2, kappa_1) of the primary,
+            None for determination via quasi-universal relation, 1. for the black-hole value
+        CES22=None :
+            Spin-induced quadrupole-monopole coefficient (C_ES2, kappa_2) of the secondary,
+            None for determination via quasi-universal relation, 1. for the black-hole value
+        CBS31=None :
+            Spin-induced octupole coefficient (C_BS3) of the primary,
+            None for determination via quasi-universal relation, 1. for the black-hole value
+        CBS32=None :
+            Spin-induced octupole coefficient (C_BS3) of the secondary,
+            None for determination via quasi-universal relation, 1. for the black-hole value
+        CES41=None :
+            Spin-induced hexadecapole coefficient (C_ES4) of the primary,
+            None for determination via quasi-universal relation, 1. for the black-hole value
+        CES42=None :
+            Spin-induced hexadecapole coefficient (C_ES4) of the secondary,
+            None for determination via quasi-universal relation, 1. for the black-hole value
+        allow_negative_tides=False :
+            Accept negative tidal deformabilities ``lambda2Tidal{1,2}`` and
+            ``lambda3Tidal{1,2}``, which otherwise raise a ``ValueError``. A body with
+            negative ``lambda2Tidal`` gets no quasi-universal relation: its other tidal
+            parameters take their black-hole values unless they are given. The model is
+            calibrated to numerical relativity only for non-negative deformabilities.
+        str context:
+            if set, modifies the default settings to the ones of that specific context.
+            Currently the only supported context is ``LVK``, which is also the default.
+
         Note
         ----
+        A parameter that is not recognised is ignored and yields a warning.
+
         The default modes are ``(2, 2)``, ``(2, 1)``, ``(3, 3)``, ``(3, 2)``,
         ``(4, 4)`` and ``(4, 3)``. In particular ``(5, 5)`` is not included
-        and should be explicitly set through ``ModeArray``.
+        and should be explicitly set through ``ModeArray``. For ``SEOBNRv5THM`` the
+        default modes are ``(2, 2)``, ``(2, 1)``, ``(3, 3)`` and ``(4, 4)``; the model
+        can return all the modes above and ``(5, 5)``, and the ``(2, 2)`` mode must be
+        part of the mode array.
+
+        The tidal parameters are used only by ``SEOBNRv5THM``; they are dimensionless and
+        normalized by the mass of the respective body. ``lambda1`` and ``lambda2`` (the
+        LAL names) are not recognized and yield a warning: use ``lambda2Tidal1`` and ``lambda2Tidal2``.
 
         All GR deviations default to 0.
         For the dictionaries ``domega_dict``, ``dA_dict``, ``dw_dict``, ``dtau_dict``,
@@ -482,6 +827,13 @@ class GenerateWaveform:
         """
 
         self.swap_masses: bool = False
+        # the dictionary of the caller is left untouched
+        parameters = dict(parameters)
+        self.context: SupportedParameterContext = parameters.pop("context", "LVK")
+        if self.context not in get_args(SupportedParameterContext):
+            raise ValueError(
+                f"Unrecognised context '{self.context}': must be {get_args(SupportedParameterContext)}."
+            )
         parameters = self._validate_parameters(parameters)
         parameters = self._validate_eccentricity_parameters(parameters=parameters)
         self.parameters: dict[str, Any] | None = parameters
@@ -523,99 +875,32 @@ class GenerateWaveform:
                 "only valid for systems with mass-ratio up to 100."
             )
 
-        default_params: Final = {
-            "spin1x": 0.0,
-            "spin1y": 0.0,
-            "spin1z": 0.0,
-            "spin2x": 0.0,
-            "spin2y": 0.0,
-            "spin2z": 0.0,
-            "eccentricity": 0.0,
-            "anomaly_approximant": "Newtonian",
-            "distance": 100.0,
-            "inclination": 0.0,
-            "phi_ref": 0.0,
-            "f22_start": 20.0,
-            "deltaT": 1.0 / 2048.0,
-            "deltaF": 0.0,
-            "ModeArray": None,
-            "mode_array": None,
-            "approximant": "SEOBNRv5HM",
-            "conditioning": 2,
-            "polarizations_from_coprec": True,
-            "initial_conditions": "adiabatic",
-            "initial_conditions_postadiabatic_type": "analytic",
-            "postadiabatic": True,
-            "postadiabatic_type": "analytic",
-            "r_size_input": 12,
-            "dA_dict": {
-                "2,2": 0.0,
-                "2,1": 0.0,
-                "3,3": 0.0,
-                "3,2": 0.0,
-                "4,4": 0.0,
-                "4,3": 0.0,
-                "5,5": 0.0,
-            },
-            "dw_dict": {
-                "2,2": 0.0,
-                "2,1": 0.0,
-                "3,3": 0.0,
-                "3,2": 0.0,
-                "4,4": 0.0,
-                "4,3": 0.0,
-                "5,5": 0.0,
-            },
-            "dTpeak": 0.0,
-            "da6": 0.0,
-            "ddSO": 0.0,
-            "domega_dict": {
-                "2,2": 0.0,
-                "2,1": 0.0,
-                "3,3": 0.0,
-                "3,2": 0.0,
-                "4,4": 0.0,
-                "4,3": 0.0,
-                "5,5": 0.0,
-            },
-            "dtau_dict": {
-                "2,2": 0.0,
-                "2,1": 0.0,
-                "3,3": 0.0,
-                "3,2": 0.0,
-                "4,4": 0.0,
-                "4,3": 0.0,
-                "5,5": 0.0,
-            },
-            "tol_PA": 1e-11,
-            "rtol_ode": 1e-11,
-            "atol_ode": 1e-12,
-            "deltaT_sampling": False,
-            "omega_prec_deviation": True,
-            # enabled by logic when the approximant is the correct one
-            "enable_antisymmetric_modes": False,
-            # filled by logic depending on the user provided information
-            # "antisymmetric_modes": [(2, 2), (3, 3), (4, 4)],
-            # "antisymmetric_modes_hm": True,
-            "ivs_mrd": None,
-            "antisymmetric_fits_version": 240417,
-            "gwsignal_environment": False,
-            "convention_coprecessing_phase22_set_to_0_at_reference_frequency": False,
-            "convention_t0_set_to_0_at_coprecessing_amplitude22_peak": False,
-        }
+        # the nested dictionaries are not shared between instances
+        default_params: Final = copy.deepcopy(_default_params_LVK)
+
+        # add some logics to the default parameters that are specific to the
+        # approximant.
+        additional_default_params = {}
 
         if "approximant" in parameters:
             if parameters["approximant"] == "SEOBNRv5EHM":
-                if "postadiabatic" not in parameters:
-                    parameters["postadiabatic"] = False
-                if "conditioning" not in parameters:
-                    parameters["conditioning"] = 1
+                additional_default_params["postadiabatic"] = False
+                additional_default_params["conditioning"] = 1
+
             if parameters["approximant"] == "SEOBNRv5PHM":
-                if "enable_antisymmetric_modes" not in parameters:
-                    parameters["enable_antisymmetric_modes"] = True
+                additional_default_params["enable_antisymmetric_modes"] = True
+
+        unsupported_params = (parameters | additional_default_params).keys() - (
+            default_params.keys() | _supported_extra_params | _ignored_parameters
+        )
+        if unsupported_params:
+            warnings.warn(
+                "The following parameters are unsupported and will be ignored: "
+                f"{', '.join(sorted(unsupported_params))}."
+            )
 
         # Fills the provided parameters over the default ones
-        parameters = default_params | parameters
+        parameters = default_params | additional_default_params | parameters
 
         if "f_ref" not in parameters.keys():
             parameters["f_ref"] = parameters["f22_start"]
@@ -624,7 +909,7 @@ class GenerateWaveform:
             raise ValueError("Approximant not implemented!")
 
         # Disable direct polarizations for aligned-spin model
-        if parameters["approximant"] in ["SEOBNRv5HM", "SEOBNRv5EHM"]:
+        if parameters["approximant"] in ["SEOBNRv5HM", "SEOBNRv5EHM", "SEOBNRv5THM"]:
             parameters["polarizations_from_coprec"] = False
 
         (
@@ -677,7 +962,7 @@ class GenerateWaveform:
                 raise ValueError(f"{param} has to be an integer number!")
 
         # Only boolean parameters
-        for param in ["postadiabatic"]:
+        for param in ["postadiabatic", "allow_negative_tides"]:
             if param in parameters and (not isinstance(parameters[param], bool)):
                 raise ValueError(f"{param} has to be a boolean!")
 
@@ -700,10 +985,29 @@ class GenerateWaveform:
                 "Only one setting can be specified between ModeArray and mode_array."
             )
 
+        # Frequencies of generate_fd_polarizations_stationary_phase_approximation (only
+        # the ends are compared, to keep the check cheap for large arrays)
+        if "frequency_array" in parameters:
+            frequency_array = np.asarray(parameters["frequency_array"], dtype=float)
+            if (
+                frequency_array.ndim != 1
+                or frequency_array.size == 0
+                or frequency_array[-1] < frequency_array[0]
+            ):
+                raise ValueError(
+                    "frequency_array has to be a non-empty one-dimensional array of "
+                    "strictly increasing frequencies!"
+                )
+            parameters["frequency_array"] = frequency_array
+
         # Additional default value can be specified after the check
         # (would divide by 0 if deltaT is "False")
         if "f_max" not in parameters.keys():
             parameters["f_max"] = 0.5 / parameters["deltaT"]
+            if "frequency_array" in parameters:
+                parameters["f_max"] = max(
+                    parameters["f_max"], float(parameters["frequency_array"][-1])
+                )
 
         # Check frequencies
         for param in ["f22_start", "f_ref", "f_max", "deltaT", "distance"]:
@@ -742,6 +1046,46 @@ class GenerateWaveform:
             parameters["mass1"] = parameters["mass2"]
             parameters["mass2"] = aux_mass1
 
+            # Swap the tidal parameters
+            aux_lambda = parameters["lambda2Tidal1"]
+            parameters["lambda2Tidal1"] = parameters["lambda2Tidal2"]
+            parameters["lambda2Tidal2"] = aux_lambda
+
+            aux_lambda = parameters["omega02Tidal1"]
+            parameters["omega02Tidal1"] = parameters["omega02Tidal2"]
+            parameters["omega02Tidal2"] = aux_lambda
+
+            aux_lambda = parameters["spinshiftomega02Tidal1"]
+            parameters["spinshiftomega02Tidal1"] = parameters["spinshiftomega02Tidal2"]
+            parameters["spinshiftomega02Tidal2"] = aux_lambda
+
+            aux_lambda = parameters["lambda3Tidal1"]
+            parameters["lambda3Tidal1"] = parameters["lambda3Tidal2"]
+            parameters["lambda3Tidal2"] = aux_lambda
+
+            aux_lambda = parameters["omega03Tidal1"]
+            parameters["omega03Tidal1"] = parameters["omega03Tidal2"]
+            parameters["omega03Tidal2"] = aux_lambda
+
+            aux_lambda = parameters["spinshiftomega03Tidal1"]
+            parameters["spinshiftomega03Tidal1"] = parameters["spinshiftomega03Tidal2"]
+            parameters["spinshiftomega03Tidal2"] = aux_lambda
+
+            aux_lambda = parameters["CES21"]
+            parameters["CES21"] = parameters["CES22"]
+            parameters["CES22"] = aux_lambda
+
+            aux_lambda = parameters["CBS31"]
+            parameters["CBS31"] = parameters["CBS32"]
+            parameters["CBS32"] = aux_lambda
+
+            aux_lambda = parameters["CES41"]
+            parameters["CES41"] = parameters["CES42"]
+            parameters["CES42"] = aux_lambda
+            # end swap the tidal parameters
+        else:
+            self.swap_masses = False
+
         if parameters["initial_conditions"] not in ["adiabatic", "postadiabatic"]:
             raise ValueError("Unrecognised setting for initial conditions.")
 
@@ -766,6 +1110,19 @@ class GenerateWaveform:
                 raise ValueError(
                     "Antisymmetric modes not available for approximant "
                     f"{parameters['approximant']}."
+                )
+
+        # conventions not supported by all models
+        if parameters.get(
+            "convention_coprecessing_phase22_set_to_0_at_reference_frequency", False
+        ) or parameters.get(
+            "convention_t0_set_to_0_at_coprecessing_amplitude22_peak", False
+        ):
+            if parameters["approximant"] not in ["SEOBNRv5HM", "SEOBNRv5PHM"]:
+                raise ValueError(
+                    f"The approximant '{parameters['approximant']}' does not support the choice "
+                    "for a convention setting the phase of the 2,2 mode or "
+                    "the merger time at the peak of the 2,2 mode."
                 )
 
         if parameters.get("gwsignal_environment", False):
@@ -911,26 +1268,6 @@ class GenerateWaveform:
                     "for a reference frequency. Please, set 'f_ref' = 'f22_start'."
                 )
 
-            # LISA specific conventions: not supported at the moment.
-
-            if parameters[
-                "convention_coprecessing_phase22_set_to_0_at_reference_frequency"
-            ]:
-                raise ValueError(
-                    "The approximant 'SEOBNRv5EHM' does not support the choice "
-                    "for a convention setting the phase of the 2,2 mode."
-                )
-
-            # this normally is doable easily, but we are not supporting it at the moment.
-            # this is because convention_coprecessing_phase22_set_to_0_at_reference_frequency
-            # requires more thinking and discussions. If we do not support both at the same
-            # time, we should not support any of the settings.
-            if parameters["convention_t0_set_to_0_at_coprecessing_amplitude22_peak"]:
-                raise ValueError(
-                    "The approximant 'SEOBNRv5EHM' does not support the choice "
-                    "for a convention setting the time at the peak of the 2,2 mode."
-                )
-
         else:
             rel_anomaly = (
                 parameters["rel_anomaly"]
@@ -1002,7 +1339,6 @@ class GenerateWaveform:
         """
         Generate dictionary of positive and negative m modes in physical units.
         """
-
         fmin, dt = self.parameters["f22_start"], self.parameters["deltaT"]
         f_ref = self.parameters.get("f_ref")
         m1, m2 = self.parameters["mass1"], self.parameters["mass2"]
@@ -1014,11 +1350,10 @@ class GenerateWaveform:
             SupportedApproximants, self.parameters["approximant"]
         )
 
-        if approx in ["SEOBNRv5HM", "SEOBNRv5EHM"]:
+        if approx in ["SEOBNRv5HM", "SEOBNRv5EHM", "SEOBNRv5THM"]:
             chi1 = self.parameters["spin1z"]
             chi2 = self.parameters["spin2z"]
-
-        elif approx == "SEOBNRv5PHM":
+        elif approx in ["SEOBNRv5PHM"]:
             chi1 = np.array(
                 [
                     self.parameters["spin1x"],
@@ -1140,7 +1475,36 @@ class GenerateWaveform:
 
         self._update_settings_for_antisymmetric_modes(settings)
 
+        if "stationary_phase_approximation" in self.parameters:
+            settings.update(
+                stationary_phase_approximation=self.parameters[
+                    "stationary_phase_approximation"
+                ]
+            )
+
+            if settings["stationary_phase_approximation"]:
+                # Updating the frequency content to be in geometric units
+                settings.update(
+                    frequency_array=self.parameters["frequency_array"]
+                    * (Mtot * lal.MTSUN_SI)
+                )
+                if "conditioning_tapers" in self.parameters:
+                    settings.update(
+                        conditioning_tapers=np.asarray(
+                            self.parameters["conditioning_tapers"]
+                        )
+                        / (Mtot * lal.MTSUN_SI)
+                    )
+
         settings.update(f_ref=self.parameters["f_ref"])
+
+        # The additional tidal parameters are forwarded to the THM model
+        # through ``settings``; only the deformabilities are passed explicitly.
+        if approx == "SEOBNRv5THM":
+            for _key in _EXTRA_TIDAL_SETTINGS:
+                settings[_key] = self.parameters[_key]
+            settings["allow_negative_tides"] = self.parameters["allow_negative_tides"]
+
         times, h, self._model = generate_modes_opt(
             q,
             chi1,
@@ -1150,6 +1514,8 @@ class GenerateWaveform:
             omega_ref=omega_ref,
             eccentricity=eccentricity,
             rel_anomaly=rel_anomaly,
+            lambda2Tidal1=self.parameters["lambda2Tidal1"],
+            lambda2Tidal2=self.parameters["lambda2Tidal2"],
             settings=settings,
             debug=True,
         )
@@ -1162,6 +1528,12 @@ class GenerateWaveform:
         fac = (
             -1 * Mtot * lal.MRSUN_SI / (dist * Mpc_to_meters)
         )  # Minus sign to satisfy LAL convention
+        if settings.get("stationary_phase_approximation", False):
+            # The SPA+FFT path returns h(f) semi-analytically (it does *not* FFT a
+            # time-domain waveform), so we additionally apply the
+            # geometric -> SI time unit of the Fourier transform:
+            # a frequency-domain strain h(f) has units of strain * second.
+            fac *= Mtot * lal.MTSUN_SI
 
         hlm_dict = {}
         for ellm, mode in h.items():
@@ -1173,18 +1545,22 @@ class GenerateWaveform:
             hlm_dict[(ell, emm)] = fac * mode
 
         # If aligned-spin model, compute negative modes using equatorial symmetry
-        if approx in ["SEOBNRv5HM", "SEOBNRv5EHM"]:
-            for ellm, mode in h.items():
-                ell = int(ellm[0])
-                emm = int(ellm[2])
-                hlm_dict[(ell, -emm)] = pow(-1, ell) * fac * np.conj(mode)
+        if approx in ["SEOBNRv5HM", "SEOBNRv5EHM", "SEOBNRv5THM"]:
+            if not settings.get("stationary_phase_approximation", False):
+                for ellm, mode in h.items():
+                    ell = int(ellm[0])
+                    emm = int(ellm[2])
+                    hlm_dict[(ell, -emm)] = pow(-1, ell) * fac * np.conj(mode)
 
         # If masses are swapped to satisfy the m1/m2>=1 convention, this implies a
         # pi rotation on the orbital plane, which translates into a minus sign for the odd modes.
         if self.swap_masses:
-            for ell, emm in hlm_dict.keys():
-                if np.abs(emm) % 2 != 0:
-                    hlm_dict[(ell, emm)] *= -1.0
+            # For the SPA+FFT model, generate_fd_polarizations_stationary_phase_approximation
+            # adds pi to phi_ref instead
+            if not settings.get("stationary_phase_approximation", False):
+                for ell, emm in hlm_dict.keys():
+                    if np.abs(emm) % 2 != 0:
+                        hlm_dict[(ell, emm)] *= -1.0
 
         return times, hlm_dict
 
@@ -1823,3 +2199,391 @@ class GenerateWaveform:
         return [
             {"h_plus": hp_tilde[k], "h_cross": hc_tilde[k]} for k in range(n_phases)
         ]
+
+    def generate_fd_polarizations_stationary_phase_approximation(self):
+        """
+        Generate Fourier-domain polarizations by combining the stationary phase
+        approximation (SPA) and an interpolated FFT of the end of the
+        waveform, where the SPA is no longer fully accurate.
+
+        This is the frequency-domain version of ``SEOBNRv5THM`` [Haberland2026]_, and is
+        available only for this approximant.
+
+        Unlike :meth:`generate_fd_polarizations`, this does **not** FFT the
+        time-domain waveform on an equidistant frequency-array.
+        The model evaluates each mode ``h_lm(f)`` semi-analytically on a frequency grid,
+        and those are combined into ``h_+(f)`` and ``h_x(f)`` here.
+
+        Frequency grid:
+
+        * If ``frequency_array`` is present in the parameters (strictly increasing),
+          the waveform is evaluated directly on it. ``f_max`` defaults to its highest
+          frequency if that is above ``0.5 / deltaT``.
+        * Otherwise an equidistant grid on ``[0, f_max]`` with spacing ``deltaF`` is
+          built. ``deltaF`` may be adjusted so ``f_max / deltaF`` is an integer. For
+          ``deltaF = 0``, ``1 / deltaF`` is the duration of the waveform from the
+          lowered start frequency (see below), estimated with the LAL time bounds and
+          rounded up to a power of 2 seconds.
+
+        On both grids the waveform occupies the band ``[f22_start, f_max]`` and is
+        zero at the other frequencies.
+
+        Following the ``SimInspiralFD`` procedure, ``f22_start`` is internally
+        lowered (extra inspiral) so the SPA is clean near the requested start
+        frequency.
+
+        The late inspiral and merger are Fourier transformed mode by mode from a time
+        series sampled at ``1 / deltaT``, but at least at ``2 f_max`` (4096 Hz for
+        ``f_max = 2048``); the output frequencies do not depend on it. Content above
+        this sampling rate is aliased into the band. A warning is logged when the
+        (2,2) merger frequency of the NR fit is above it; a smaller ``deltaT``
+        (``1/8192`` or ``1/16384`` s) then reduces the aliasing, at a cost of a few per
+        cent in run time.
+
+        Returns
+        -------
+        (h_plus, h_cross, frequencies)
+            A 3-tuple. The type of ``h_plus`` and ``h_cross`` depends on the
+            frequency grid: for an auto-generated equidistant grid they are LAL
+            ``COMPLEX16FrequencySeries``; for a user-supplied ``frequency_array``
+            they are ``numpy`` arrays on the frequencies returned as third element.
+
+        .. warning::
+
+            ``deltaF`` does not truncate the signal: the model returns the spectrum of
+            the complete signal at the requested frequencies. If ``1 / deltaF`` is
+            shorter than the signal, its inverse Fourier transform on this grid wraps
+            the early inspiral around onto the merger. If ``f_max`` is below the
+            ringdown frequency the frequency-domain signal may be aliased.
+        """
+        # The working values of the SPA path (SPA flag, deltaT/deltaF, frequency
+        # grids, f22_start lowered by the SimInspiralFD buffer) reach the model
+        # through self.parameters: restore the user's parameters afterwards so that
+        # the instance can be reused (the buffer would otherwise compound on every
+        # call, and TD/FD calls would take the SPA branch).
+        parameters_at_entry = self.parameters.copy()
+        try:
+            return self._generate_fd_polarizations_stationary_phase_approximation()
+        finally:
+            self.parameters.clear()
+            self.parameters.update(parameters_at_entry)
+
+    def generate_fd_modes(self):
+        """
+        Generate the frequency-domain modes of ``SEOBNRv5THM`` in physical units,
+        following the conventions of LAL ``SimInspiralChooseFDModes``.
+
+        These are the modes that
+        :py:meth:`generate_fd_polarizations_stationary_phase_approximation` combines
+        into :math:`\\tilde h_+(f)` and :math:`\\tilde h_\\times(f)` (stationary phase
+        approximation in the inspiral, FFT of the late inspiral and merger
+        [Haberland2026]_), on the same frequency grid extended to negative frequencies:
+
+        * ``frequencies`` runs from ``-f_max`` to ``f_max`` and contains ``f = 0`` once,
+          in the middle, as in LAL. For the equidistant grid it is in steps of
+          ``deltaF`` (``2 f_max / deltaF + 1`` points). A user-supplied
+          ``frequency_array`` is mirrored to negative frequencies, and ``f = 0`` is
+          added if the array does not start with it (the modes vanish there).
+        * ``h_lm(f)`` is the Fourier transform
+          :math:`\\int h_{\\ell m}(t)\\, e^{-2 \\pi i f t}\\, dt` of the mode of
+          :py:meth:`generate_td_modes`, with :math:`t = 0` at the merger, in units of
+          strain times seconds.
+        * The modes with ``m > 0`` are non-zero only at negative frequencies, those with
+          ``m < 0`` only at positive frequencies, and
+          :math:`h_{\\ell m}(f) = (-1)^\\ell h^*_{\\ell, -m}(-f)`. The other half of the
+          spectrum of each mode (counter-rotating content) is not modeled and is zero.
+        * The modes do not depend on ``inclination`` and ``phi_ref``. With
+          :math:`Y_{\\ell m} = {}_{-2}Y_{\\ell m}(\\iota, \\pi/2 - \\phi_{\\rm ref})`,
+
+          .. math::
+
+              \\tilde h_+(f) = \\frac{1}{2} \\sum_{\\ell, m} \\left[
+              h_{\\ell m}(f) Y_{\\ell m} + h^*_{\\ell m}(-f) Y^*_{\\ell m} \\right],
+              \\qquad
+              \\tilde h_\\times(f) = \\frac{i}{2} \\sum_{\\ell, m} \\left[
+              h_{\\ell m}(f) Y_{\\ell m} - h^*_{\\ell m}(-f) Y^*_{\\ell m} \\right]
+
+          gives the polarizations of
+          :py:meth:`generate_fd_polarizations_stationary_phase_approximation`. This is
+          the sum of LAL ``SimInspiralPolarizationsFromSphHarmFrequencySeries``.
+        * As for the polarizations, the inspiral starts below ``f22_start``
+          (``SimInspiralFD`` procedure) and each mode carries the start tapers of the
+          time-domain conditioning (``SimInspiralTDConditionStage1`` and ``2``) at the
+          time at which it radiates at the frequency ``f``. The modes are zero below
+          ``f22_start`` and above ``f_max``; the modes with ``m > 2`` start above
+          ``f22_start``.
+
+        Returns
+        -------
+        (frequencies, hlm_dict)
+            ``numpy`` arrays: the frequencies in Hz and a dictionary of the modes on
+            these frequencies, with keys ``(l, m)`` for both signs of ``m``.
+        """
+        if self.parameters["approximant"] != "SEOBNRv5THM":
+            raise ValueError(
+                "Frequency-domain modes are available only for the approximant "
+                "SEOBNRv5THM."
+            )
+
+        # The parameters are restored as in
+        # generate_fd_polarizations_stationary_phase_approximation
+        parameters_at_entry = self.parameters.copy()
+        try:
+            result = self._generate_fd_polarizations_stationary_phase_approximation(
+                modes_only=True
+            )
+        finally:
+            self.parameters.clear()
+            self.parameters.update(parameters_at_entry)
+
+        hlm_one_sided, grid, offset = result
+        grid = np.asarray(grid)
+        # As in LAL, f = 0 appears once, in the middle of the frequencies. It is added
+        # to a frequency_array that does not start with it: the modes vanish there
+        if grid[0] != 0:
+            grid = np.concatenate(([0.0], grid))
+            offset += 1
+        n_negative = len(grid) - 1
+        frequencies = np.concatenate((-grid[:0:-1], grid))
+
+        hlm_dict = {}
+        for (ell, emm), hlm in hlm_one_sided.items():
+            # Swapped masses are a pi rotation in the orbital plane, i.e. a minus sign
+            # for the odd modes, which generate_td_modes does not apply to the SPA modes
+            if self.swap_masses and emm % 2 != 0:
+                hlm = -hlm
+            # The SPA+FFT model evaluates, for m > 0, the dominant (positive-frequency)
+            # half of the spectrum of conj(h_lm): h_lm(-f)^* = (-1)^l h_{l,-m}(f), f > 0
+            hlm_on_grid = np.zeros(len(grid), dtype=np.complex128)
+            hlm_on_grid[offset : offset + len(hlm)] = hlm
+
+            mode_positive_m = np.zeros(len(frequencies), dtype=np.complex128)
+            mode_positive_m[:n_negative] = np.conj(hlm_on_grid[::-1][:n_negative])
+            mode_negative_m = np.zeros(len(frequencies), dtype=np.complex128)
+            mode_negative_m[n_negative:] = pow(-1, ell) * hlm_on_grid
+
+            hlm_dict[(ell, emm)] = mode_positive_m
+            hlm_dict[(ell, -emm)] = mode_negative_m
+
+        return frequencies, hlm_dict
+
+    def _generate_fd_polarizations_stationary_phase_approximation(
+        self, modes_only: bool = False
+    ):
+        """See :py:meth:`.generate_fd_polarizations_stationary_phase_approximation`.
+
+        With ``modes_only`` (used by :py:meth:`.generate_fd_modes`), the modes are
+        returned before they are combined: the dictionary of
+        :py:meth:`.generate_td_modes`, the frequency grid on which the polarizations
+        would be returned, and the index in that grid of the first frequency at which
+        the modes are evaluated.
+        """
+        if self.parameters["approximant"] not in ["SEOBNRv5THM"]:
+            raise ValueError(
+                "Currently only SEOBNRv5THM supports the SPA + FFT method. Please choose this approximant."
+            )
+        self.parameters["stationary_phase_approximation"] = True
+
+        # Adjust deltaT depending on sampling rate
+        fmax = self.parameters["f_max"]
+        f_nyquist = fmax
+        deltaF = 0
+        if "deltaF" in self.parameters.keys():
+            deltaF = self.parameters["deltaF"]
+
+        if deltaF != 0:
+            n = int(np.round(fmax / deltaF))
+            if n & (n - 1):
+                chirplen_exp = np.frexp(n)
+                f_nyquist = np.ldexp(1, int(chirplen_exp[1])) * deltaF
+
+        # Should be checked
+        deltaT = min((self.parameters.get("deltaT", 0.5 / f_nyquist), 0.5 / f_nyquist))
+
+        self.parameters["deltaT"] = deltaT
+        self.parameters["deltaF"] = deltaF
+
+        # General SimInspiralFD procedure, with extra time at the beginning
+        extra_time_fraction = (
+            0.1  # fraction of waveform duration to add as extra time for tapering
+        )
+        extra_cycles = (
+            3.0  # more extra time measured in cycles at the starting frequency
+        )
+
+        f_min = self.parameters["f22_start"]
+        m1 = self.parameters["mass1"]
+        m2 = self.parameters["mass2"]
+        S1z = self.parameters["spin1z"]
+        S2z = self.parameters["spin2z"]
+        # original_f_min = f_min
+
+        fisco = 1.0 / (pow(9.0, 1.5) * np.pi * (m1 + m2) * lal.MTSUN_SI)
+        if f_min > fisco:
+            f_min = fisco
+
+        # upper bound on the chirp time starting at f_min
+        tchirp = lalsim.SimInspiralChirpTimeBound(
+            f_min, m1 * lal.MSUN_SI, m2 * lal.MSUN_SI, S1z, S2z
+        )
+        # upper bound on the final black hole spin */
+        spinkerr = lalsim.SimInspiralFinalBlackHoleSpinBound(S1z, S2z)
+        # upper bound on the final plunge, merger, and ringdown time */
+        tmerge = lalsim.SimInspiralMergeTimeBound(
+            m1 * lal.MSUN_SI, m2 * lal.MSUN_SI
+        ) + lalsim.SimInspiralRingdownTimeBound((m1 + m2) * lal.MSUN_SI, spinkerr)
+
+        # extra time to include for all waveforms to take care of situations where the
+        # frequency is close to merger (and is sweeping rapidly): this is a few cycles
+        # at the low frequency
+        textra = extra_cycles / f_min
+        # duration of the waveform from the new lower frequency
+        duration = (1.0 + extra_time_fraction) * tchirp + tmerge + textra
+        # compute a new lower frequency
+        fstart = lalsim.SimInspiralChirpStartFrequencyBound(
+            duration,
+            m1 * lal.MSUN_SI,
+            m2 * lal.MSUN_SI,
+        )
+
+        equidistant_grid = False
+
+        if "frequency_array" not in self.parameters:
+            equidistant_grid = True
+
+            if deltaF == 0:
+                # the duration rounded up to a power of 2 seconds
+                deltaF = 2.0 ** -np.ceil(np.log2(duration))
+
+            f_start = self.parameters["f22_start"]
+
+            # f_start tells us where the waveform starts to be complete, i.e.
+            # where all modes start to be fully contained in frequency
+
+            # We need to be careful about the start of the higher-order modes
+            f_max = fmax
+
+            # We potentially change the deltaF here, such that
+            # f_max is contained in the full frequency grid [0, f_max]
+            # we need this to have consistency between the frequency grid and
+            # the full frequency grid later on
+
+            full_size = int(np.round(f_max / deltaF))
+            deltaF = f_max / full_size
+            f_end = f_max  # np.min((f_max, 2048.))
+
+            # This is the index just below f_start in the full frequency grid
+            # (excluding f_start, i.e. start_zeros * deltaF < f_start)
+            start_zeros = int(np.ceil(f_start / deltaF - 1))
+            # This is the index just below f_end in the full frequency grid
+            # (including f_end, i.e. end_zeros * deltaF <= f_min)
+            end_zeros = int(np.floor(f_end / deltaF))
+
+            # The number of frequency points we want to evaluate the
+            # FD waveform on
+            self.parameters["frequency_array"] = np.linspace(
+                (start_zeros + 1) * deltaF,
+                end_zeros * deltaF,
+                end_zeros - start_zeros,
+            )
+
+            # This is to write the FD waveform into a full frequency
+            # grid from [0, fmax]
+            self.parameters["full_frequency_grid"] = np.linspace(
+                0.0, f_max, full_size + 1
+            )
+
+            # This way we have
+            # self.parameters["full_frequency_grid"][start_zeros+1:end_zeros+1]
+            #         ==
+            # self.parameters["frequency_array"]
+        else:
+            # The waveform is zero outside [f22_start, f_max]; it is evaluated at the
+            # frequencies of the band only. The Fourier transform of the merger covers
+            # them, as it is sampled at least at 2 f_max
+            self.parameters["full_frequency_grid"] = self.parameters["frequency_array"]
+            start_idx = np.searchsorted(
+                self.parameters["full_frequency_grid"], self.parameters["f22_start"]
+            )
+            end_idx = np.searchsorted(
+                self.parameters["full_frequency_grid"], fmax, side="right"
+            )
+            if start_idx == end_idx:
+                raise ValueError(
+                    "No frequency of frequency_array lies between f22_start and f_max!"
+                )
+            self.parameters["frequency_array"] = self.parameters["full_frequency_grid"][
+                start_idx:end_idx
+            ]
+
+        # Generate the modes from the lower frequency
+        self.parameters["f22_start"] = fstart
+        # The model tapers the start of its modes as SimInspiralTDConditionStage1
+        # and 2 taper the time-domain waveform in generate_fd_polarizations
+        self.parameters["conditioning_tapers"] = (
+            extra_time_fraction * tchirp + textra,
+            1.0 / f_min,
+        )
+
+        _, hlm_dict = self.generate_td_modes()
+
+        if modes_only:
+            if equidistant_grid:
+                return hlm_dict, self.parameters["full_frequency_grid"], start_zeros + 1
+            return hlm_dict, self.parameters["full_frequency_grid"], start_idx
+
+        incl = self.parameters["inclination"]
+        # Swapped masses are a pi rotation in the orbital plane; the SPA modes are
+        # not sign-flipped in generate_td_modes, so rotate phi_ref instead
+        phi = self.parameters["phi_ref"] + (np.pi if self.swap_masses else 0.0)
+
+        n_freqs = len(self.parameters["frequency_array"])
+        hp = np.zeros(n_freqs, dtype=np.complex128)
+        hc = np.zeros(n_freqs, dtype=np.complex128)
+
+        for ell, emm in hlm_dict:
+            hlm = hlm_dict[(ell, emm)]
+            ylm = lal.SpinWeightedSphericalHarmonic(incl, np.pi / 2 - phi, -2, ell, emm)
+            if emm > 0:
+                # This already takes care of the m > 0 and m < 0 modes in the
+                # SPA part
+                ylminusm = lal.SpinWeightedSphericalHarmonic(
+                    incl, np.pi / 2 - phi, -2, ell, -emm
+                )
+                hp += 0.5 * (np.conjugate(ylm) + pow(-1, ell) * ylminusm) * hlm
+                hc += (-0.5j) * (np.conjugate(ylm) + pow(-1, ell + 1) * ylminusm) * hlm
+
+        if equidistant_grid:
+            hptilde = lal.CreateCOMPLEX16FrequencySeries(
+                "FD H_PLUS",
+                0.0,  # epoch
+                0,
+                deltaF,
+                lal.DimensionlessUnit,
+                full_size + 1,
+            )
+
+            hptilde.data.data[:] = 0.0
+
+            hctilde = lal.CreateCOMPLEX16FrequencySeries(
+                "FD H_CROSS",
+                0.0,  # epoch
+                0,
+                deltaF,
+                lal.DimensionlessUnit,
+                full_size + 1,
+            )
+
+            hctilde.data.data[:] = 0.0
+
+            hptilde.data.data[start_zeros + 1 : end_zeros + 1] = hp
+            hctilde.data.data[start_zeros + 1 : end_zeros + 1] = hc
+
+            return hptilde, hctilde, self.parameters["full_frequency_grid"]
+        else:
+            zeros = (start_idx, len(self.parameters["full_frequency_grid"]) - end_idx)
+            return (
+                np.pad(hp, zeros),
+                np.pad(hc, zeros),
+                self.parameters["full_frequency_grid"],
+            )

@@ -12,6 +12,25 @@ import numpy as np
 import qnm  # initializes the logging and prevents proper setup in __main__
 from scipy.interpolate import InterpolatedUnivariateSpline
 
+# Smallest value the BNS amplitude NQC correction may take along the dynamics.
+# Well below the values reached by healthy configurations, so that the bound
+# only acts on a correction heading for a sign change.
+NQC_MIN_AMPLITUDE_FACTOR = 0.1
+
+# Largest factor by which the BNS amplitude NQC correction may amplify the
+# (2,2) mode up to and including the attachment. A correction asking for more
+# is switched off rather than clamped (see SEOBNRv5THM_opt).
+NQC_MAX_AMPLITUDE_FACTOR = 2.0
+
+# Below that factor a positive coefficient can still turn an earlier excursion of
+# p_r into a hump before the merger, a double peak of the (2,2) amplitude. The
+# coefficient is lowered until the corrected inspiral amplitude nowhere falls
+# below an earlier value by more than NQC_MAX_DIP of its value at the attachment,
+# checked up to NQC_DIP_MARGIN (in M) before the attachment, since the merger model
+# reshapes the last stretch (see SEOBNRv5THM_opt).
+NQC_MAX_DIP = 1e-3
+NQC_DIP_MARGIN = 100.0
+
 # Pre-cache the QNM interpolants
 modes_qnm = [(2, 2), (2, 1), (3, 3), (3, 2), (4, 4), (4, 3), (5, 5)]
 _qnm_cache = {}
@@ -273,6 +292,120 @@ def EOBCalculateNQCCoefficients_freeattach(
     res = np.linalg.solve(P, omegas)
     coeffs["b1"] = res[0]
     coeffs["b2"] = res[1]
+    return coeffs
+
+
+def EOBCalculateNQCCoefficients_freeattach_BNS(
+    amplitude,
+    phase,
+    r,
+    pr,
+    omega_orb,
+    ell,
+    m,
+    time_peak: float,
+    time,
+    m1: float,
+    m2: float,
+    chi1: float,
+    chi2: float,
+    nrDeltaT: float,
+    fits_dict: Dict[str, Any],
+):
+    """
+    Computes the NQC coefficients (see discussion in Sec. II A, around Eq(35), in https://dcc.ligo.org/DocDB/0186/T2300060/001/SEOBNRv5HM.pdf)
+    This is just like the SEOBNRv4HM function but allows nrDeltaT to be passed in, instead of
+    internally calculated.
+
+    Also note that only the amplitude coefficient a1 is fitted, in contrast to the
+    BBH case: a2, a3 and the frequency coefficients b1, b2 are returned as 0. The
+    phase and the frequency fits are not used.
+
+    Args:
+        amplitude (np.ndarray): amplitude of the relevant mode
+        phase (np.ndarray): phase of the relevant mode
+        r (np.ndarray): r along the dynamics
+        pr (np.ndarray): pr along the dynamics
+        omega_orb (np.ndarray): omega_orb along the dynamics
+        ell (int): ell index of the relevant mode
+        m (int): m index of the relevant mode
+        time_peak (float): "reference" time with respect to which the attachment
+            is defined, corresponding to t_ISCO for SEOBRNRv5HM (see Eq. 41 of https://dcc.ligo.org/DocDB/0186/T2300060/001/SEOBNRv5HM.pdf)
+        time (np.ndarray): time array
+        m1 (float): primary mass
+        m2 (float): secondary mass
+        chi1 (float): primary mass
+        chi2 (float): primary mass
+        nrDeltaT (float): time difference between the peak of the (2,2) mode and the reference time
+        fits_dict (dict): dictionary containing the input-value fits
+
+    Returns:
+        Dict: dictionary containing the NQC coefficients
+    """
+
+    # Eq (3) in LIGO DCC document T1100433v2, the only NQC function fitted here
+    q1 = (pr / (r * omega_orb)) ** 2
+    # See below Eq(9)
+    q1LM = q1 * amplitude
+
+    # Compute the attachment time
+    # This is given by Eq.(41) of https://dcc.ligo.org/DocDB/0186/T2300060/001/SEOBNRv5HM.pdf
+    # with time_peak <-> t_ISCO and nrDeltaT <-> - DeltaT_22
+    # i.e. nrDeltaT > 0 means the attachment time is before t_ISCO
+    nrTimePeak = time_peak - nrDeltaT
+    if nrTimePeak > time[-1]:
+        # If the predicted time is after the end of the dynamics
+        # use the end of the dynamics
+        nrTimePeak = time[-1]
+
+    # Compute the amplitude NQC a1 from the first row of Eq.(10) of T1100433v2
+    # with a2 = 0: a1 * q1LM(t_a) = nra - amp(t_a). Evaluate q1LM and the
+    # amplitude at the attachment from splines over a few points around it.
+    idx = np.argmin(np.abs(time - nrTimePeak))
+    N = 5
+    left = np.max((0, idx - N))
+    right = np.min((idx + N, len(time)))
+
+    intrp_q1LM = InterpolatedUnivariateSpline(time[left:right], q1LM[left:right])
+    intrp_amp = InterpolatedUnivariateSpline(time[left:right], amplitude[left:right])
+    q1LM_a = intrp_q1LM(nrTimePeak)
+    amp = intrp_amp(nrTimePeak)
+
+    nra = fits_dict["amp"]  # NR fit of the amplitude at the attachment
+
+    coeffs = {"a1": (nra - amp) / q1LM_a, "a2": 0.0, "a3": 0.0}
+
+    if coeffs["a1"] > 2e4:
+        coeffs["a1"] = 2e4
+        fits_dict["amp"] = coeffs["a1"] * q1LM_a
+
+    # The correction is applied along the dynamics as 1 + q1 * a1 (only a1 is
+    # fitted here), so a negative a1 drives it through zero wherever
+    # q1 > 1 / |a1|. The amplitude then has a spurious null, its phase flips by
+    # pi there, and beyond it the mode is reconstructed with the wrong sign.
+    # This happens when the attachment sits at a radial turning point, where
+    # q1 -> 0 and a1 = (nra - amp) / (q1 * amp) is driven to large values by a
+    # vanishing denominator rather than by a large correction. Keep the
+    # correction positive along the fine dynamics up to the attachment: the
+    # merger model replaces what follows, where q1 can grow further (the plunge
+    # after a turning point of p_r) and would tighten the bound beyond what the
+    # kept waveform needs, missing the fitted value at the attachment. One
+    # sample past the nearest one (idx) is included, since the correction is
+    # interpolated across the attachment. a1 > 0 can only amplify; that is
+    # limited by the clamp above and by NQC_MAX_AMPLITUDE_FACTOR (see
+    # SEOBNRv5THM_opt).
+    if coeffs["a1"] < 0.0:
+        q1_max = np.max(q1[: idx + 2])
+        a1_min = (NQC_MIN_AMPLITUDE_FACTOR - 1.0) / q1_max if q1_max > 0.0 else -np.inf
+        if coeffs["a1"] < a1_min:
+            coeffs["a1"] = a1_min
+            # nra = amp + a1 * q1LM(t_a): record the amplitude actually reached,
+            # since the fitted input value is no longer enforced.
+            fits_dict["amp"] = amp + coeffs["a1"] * q1LM_a
+
+    # No frequency NQCs: the phase of the mode is left untouched.
+    coeffs["b1"] = 0.0
+    coeffs["b2"] = 0.0
     return coeffs
 
 

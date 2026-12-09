@@ -103,6 +103,8 @@ In addition, if released models are used, the model papers should be cited:
 
 * For ``pSEOBNRv5PHM``, Pompili et al., "A parametrized spin-precessing inspiral-merger-ringdown waveform model for tests of general relativity", 2025, `arXiv:2504.10130 <https://inspirehep.net/literature/2911709>`_.
 
+* For ``SEOBNRv5THM``, Haberland, Buonanno and Steinhoff, "Modeling matter(s) in SEOBNRv5THM: Generating fast and accurate effective-one-body waveforms for spin-aligned binary neutron stars", Phys. Rev. D 112, 084024 (2025), `arXiv:2503.18934 <https://inspirehep.net/literature/2903856>`_. If using its frequency-domain version (stationary phase approximation and FFT), please also cite Haberland and Buonanno, "Speed and accuracy for long signals: Frequency-domain effective-one-body waveforms for compact binary coalescences", 2026, `arXiv:2606.02690 <https://inspirehep.net/literature/3164832>`_.
+
 If you build on the existing models, please cite:
 
 * Khalil et al., "Theoretical groundwork supporting the precessing-spin two-body dynamics of the effective-one-body waveform models SEOBNRv5", 2023, `arXiv:2303.18143 <https://inspirehep.net/literature/2647760>`_.

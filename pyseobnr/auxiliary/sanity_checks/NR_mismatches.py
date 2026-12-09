@@ -11,8 +11,8 @@ import numpy as np
 from bilby.core.utils import check_directory_exists_and_if_not_mkdir
 from pathos.multiprocessing import ProcessingPool as Pool
 
-from pyseobnr.auxiliary.sanity_checks.metrics  import UnfaithfulnessModeByModeLAL
-from pyseobnr.auxiliary.external_models  import NRModel_SXS,SEOBNRv4HM_LAL
+from pyseobnr.auxiliary.sanity_checks.metrics import UnfaithfulnessModeByModeLAL
+from pyseobnr.auxiliary.external_models import NRModel_SXS, SEOBNRv4HM_LAL
 from pyseobnr.generate_waveform import generate_modes_opt
 
 modes_v5HM = [(2, 2), (2, 1), (3, 3), (3, 2), (4, 4), (4, 3), (5, 5)]
@@ -51,7 +51,11 @@ def single_mismatch(p: Tuple[str, str, bool]) -> Tuple:
     if model == "SEOBNRv5HM":
 
         _, _, calib_model = generate_modes_opt(
-            q, target_model.chi1[-1], target_model.chi2[-1], 0.7 * target_model.omega0,debug=True
+            q,
+            target_model.chi1[-1],
+            target_model.chi2[-1],
+            0.7 * target_model.omega0,
+            debug=True,
         )
         modes = modes_v5HM
     elif model == "SEOBNRv4HM":
@@ -87,7 +91,7 @@ def single_mismatch(p: Tuple[str, str, bool]) -> Tuple:
             dt=target_model.delta_T,
             df=1 / (len(target_model.t) * target_model.delta_T),
         )
-        #print(f"ell={ell},m={m}")
+        # print(f"ell={ell},m={m}")
         mm = unf(target_model, calib_model, params=params, ell=ell, m=m)
 
         mismatch[mode] = mm
@@ -244,7 +248,6 @@ if __name__ == "__main__":
             else:
                 q_pl = q
                 ap_pl = ap
-
 
             if True:
                 M = np.arange(10, 310, 10)

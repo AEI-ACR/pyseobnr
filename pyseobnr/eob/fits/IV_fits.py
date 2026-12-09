@@ -829,3 +829,141 @@ class InputValueFits:
             - 0.00530816071704910165
         )
         return omegadot_modes
+
+
+class BNSInputValueFits:
+    """
+    Fits for the so-called waveform input values for the BNS systems.
+
+    We use only :py:meth:`.habs` and :py:meth:`.omega` in the code, all the other
+    quantities needed for constructing the fits dictionaries are explicitly set to
+    zero on the call site.
+
+    The coefficients are taken from [Breschi22]_ and [Gamba2023]_.
+
+    Args:
+        m1 (float): mass of the primary
+        m2 (float): mass of the secondary
+        chi1 (list): dimensionless spin components of the primary
+        chi2 (list): dimensionless spin components of the secondary
+        kappaT (float): Tidal deformability kappa_2^T = 3*nu*[(m_1/M)^3*Lambda_1 + (1 <-> 2)]
+    """
+
+    def __init__(self, m1, m2, chi1, chi2, kappaT):
+        self.m1 = m1
+        self.m2 = m2
+        self.chi1 = chi1
+        self.chi2 = chi2
+
+        # Variables used in the fits
+        self.q = m1 / m2
+        self.nu = self.q / (1 + self.q) ** 2
+        self.dm = (self.q - 1) / (self.q + 1)
+        self.chiAS = (chi1[2] - chi2[2]) / 2
+        self.chiS = (chi1[2] + chi2[2]) / 2
+        self.chi = self.chiS + self.chiAS * self.dm / (1 - 2 * self.nu)
+        self.chi33 = self.chiS * self.dm + self.chiAS
+        self.chi21A = self.chiS * self.dm / (1 - 1.3 * self.nu) + self.chiAS
+        self.chi44A = (1 - 5 * self.nu) * self.chiS + self.chiAS * self.dm
+        self.chi21D = self.chiS * self.dm / (1 - 2 * self.nu) + self.chiAS
+        self.chi44D = (1 - 7 * self.nu) * self.chiS + self.chiAS * self.dm
+        # Possible additional variables
+        self.nuprime = 0.25 - self.nu
+        self.chi33abs = np.abs(self.chi33)
+        self.chi21Aabs = np.abs(self.chi21A)
+        self.chi44Aabs = np.abs(self.chi44A)
+
+        # Fit variables
+        self.X = 1 - 4 * self.nu
+        self.S = self.m1**2 * self.chi1[2] + self.m2**2 * self.chi2[2]
+        self.kappaT = kappaT
+
+    def merger_quantity_fit(
+        self, a0, aM1, aS1, bS1, aT1, aT2, aT3, aT4, bT1, bT2, bT3, bT4
+    ):
+        """Factorized fitting function as described in [Breschi22]_
+        and further used in [Gamba2023]_.
+
+        Args:
+            a0 (float): Fitting parameter for the scale
+            aM1 (float): Fitting parameter for the mass ratio
+            aS1 (float): Fitting parameter for the spin
+            bS1 (float): Fitting parameter for the spin
+            aT1 (float): Fitting parameter for the tidal effects
+            aT2 (float): Fitting parameter for the tidal effects
+            aT3 (float): Fitting parameter for the tidal effects
+            aT4 (float): Fitting parameter for the tidal effects
+            bT1 (float): Fitting parameter for the tidal effects
+            bT2 (float): Fitting parameter for the tidal effects
+            bT3 (float): Fitting parameter for the tidal effects
+            bT4 (float): Fitting parameter for the tidal effects
+
+        Returns:
+            float: factorized merger quantity fit from BAM and SACRA simulations
+        """
+        return (
+            a0
+            * self.Q_M(aM1)
+            * self.Q_S(aS1, bS1)
+            * self.Q_T(aT1, aT2, aT3, aT4, bT1, bT2, bT3, bT4)
+        )
+
+    def p(self, a, b):
+        return a * (1 + b * self.X)
+
+    def Q_M(self, aM1):
+        return 1 + aM1 * self.X
+
+    def Q_S(self, aS1, bS1):
+        return 1 + self.p(aS1, bS1) * self.S
+
+    def Q_T(self, aT1, aT2, aT3, aT4, bT1, bT2, bT3, bT4):
+        return (
+            1 + self.p(aT1, bT1) * self.kappaT + self.p(aT2, bT2) * self.kappaT**2
+        ) / (1 + self.p(aT3, bT3) * self.kappaT + self.p(aT4, bT4) * self.kappaT**2)
+
+    def habs(self):
+        """Generate the merger amplitude of a BNS signal
+        as described in [Breschi22]_
+
+        Returns:
+            float: the merger amplitude of a BNS signal
+        """
+        result = self.merger_quantity_fit(
+            0.3948,
+            -1.133,
+            -0.02992,
+            -2.593,
+            0.03902,
+            5.1846e-5,
+            0.06033,
+            1.380e-4,
+            10.41,
+            54.51,
+            10.83,
+            54.54,
+        )
+        return result
+
+    def omega(self):
+        """Generate the merger frequency $\\omega_{22}$ of a BNS signal
+        as described in [Breschi22]_.
+
+        Returns:
+            float: the merger frequency of a BNS signal
+        """
+        result = self.merger_quantity_fit(
+            0.2276,
+            0.9233,
+            0.5938,
+            -1.994,
+            0.03445,
+            5.58e-6,
+            0.08405,
+            1.133e-4,
+            13.83,
+            517.4,
+            12.75,
+            139.8,
+        )
+        return result * 2 * np.pi * self.nu

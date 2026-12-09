@@ -68,4 +68,3 @@ def amplitude_hierarchy_test(t: float, modes: Dict[Any, Any]) -> None:
         assert np.alltrue(
             amp_mode < amp22
         ), f"Amplitude of mode {ell_m} should be less than the (2,2) mode before merger"
-

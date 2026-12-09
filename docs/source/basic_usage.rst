@@ -21,6 +21,13 @@ waveform information. This class then allows one to:
   single evaluation of the co-precessing dynamics — via
   :py:meth:`generate_multi_phase_fd_polarizations
   <pyseobnr.generate_waveform.GenerateWaveform.generate_multi_phase_fd_polarizations>`
+- compute the frequency-domain polarizations of ``SEOBNRv5THM`` with the stationary phase
+  approximation combined with an FFT of the late inspiral and merger [Haberland2026]_ via
+  :py:meth:`generate_fd_polarizations_stationary_phase_approximation
+  <pyseobnr.generate_waveform.GenerateWaveform.generate_fd_polarizations_stationary_phase_approximation>`
+- compute the frequency-domain modes of ``SEOBNRv5THM`` that make up these polarizations,
+  with the conventions of LAL ``SimInspiralChooseFDModes``, via :py:meth:`generate_fd_modes
+  <pyseobnr.generate_waveform.GenerateWaveform.generate_fd_modes>`
 
 The input parameters to :py:class:`GenerateWaveform
 <pyseobnr.generate_waveform.GenerateWaveform>` are expected to be in the so-called `cosmo`
@@ -33,6 +40,13 @@ Mpc. For details see :py:class:`GenerateWaveform
     See also the relevant documentation in `gwsignal`_.
 
 .. _gwsignal: https://waveforms.docs.ligo.org/reviews/lalsuite/lalsimulation/gwsignal/index.html
+
+The model is selected with the ``approximant`` parameter:
+
+- ``SEOBNRv5HM`` (default): aligned-spin binary black holes [SEOBNRv5HM]_
+- ``SEOBNRv5PHM``: precessing-spin binary black holes
+- ``SEOBNRv5EHM``: eccentric, aligned-spin binary black holes [Gamboa2024b]_
+- ``SEOBNRv5THM``: aligned-spin binary neutron stars [Haberland2025]_
 
 Here is a simple example to get the modes:
 
@@ -90,6 +104,39 @@ To get the polarizations in the frequency domain:
     hpf, hcf = wfm_gen.generate_fd_polarizations()
     freqs = hpf.deltaF*np.arange(hpf.data.length)
 
+For binary neutron stars, ``SEOBNRv5THM`` takes the dimensionless quadrupolar tidal
+deformabilities :math:`\Lambda_2` of the two stars as additional parameters. Its other
+matter parameters (f-mode frequencies, octupolar deformabilities, spin-induced
+multipoles) are computed from quasi-universal relations, unless they are given (see the
+:py:class:`GenerateWaveform <pyseobnr.generate_waveform.GenerateWaveform>` docstring).
+By default the model returns the (2,2), (2,1), (3,3) and (4,4) modes, the mode array
+given here; the (3,2), (4,3) and (5,5) modes are available on request:
+
+.. code-block:: python
+
+    params_dict = {
+        "mass1": 1.4,
+        "mass2": 1.3,
+        "spin1z": 0.05,
+        "spin2z": -0.03,
+        "lambda2Tidal1": 500.0,
+        "lambda2Tidal2": 800.0,
+        "deltaT": 1.0 / 4096.0,
+        "f22_start": 20.0,
+        "f_max": 2048.0,
+        "distance": 100.0,
+        "inclination": np.pi / 3.0,
+        "mode_array": [(2, 2), (2, 1), (3, 3), (4, 4)],
+        "approximant": "SEOBNRv5THM",
+    }
+
+    wfm_gen = GenerateWaveform(params_dict)
+    times, hlm = wfm_gen.generate_td_modes()
+    hp, hc = wfm_gen.generate_td_polarizations()
+
+    # Frequency domain with the stationary phase approximation + FFT
+    hpf, hcf, freqs = wfm_gen.generate_fd_polarizations_stationary_phase_approximation()
+
 
 The notebooks below give several examples on how to use ``pyseobnr`` with different
 models:
@@ -100,6 +147,7 @@ models:
     notebooks/getting_started.md
     notebooks/example_precession.md
     notebooks/example_SEOBNRv5EHM.md
+    notebooks/example_SEOBNRv5THM.md
 
 
 

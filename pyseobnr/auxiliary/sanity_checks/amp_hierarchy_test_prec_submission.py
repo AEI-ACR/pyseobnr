@@ -36,7 +36,9 @@ if __name__ == "__main__":
     p.add_argument(
         "--wrapper-path", type=str, help="The path to the wrapper, including name"
     )
-    p.add_argument("--seed", type=int, help="Seed for random generation use", default=150914)
+    p.add_argument(
+        "--seed", type=int, help="Seed for random generation use", default=150914
+    )
     args = p.parse_args()
     # Create submit files for the different tests
     file_loader = FileSystemLoader(f"{this_folder}/templates/")

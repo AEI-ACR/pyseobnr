@@ -27,6 +27,7 @@ Welcome to pyseobnr's documentation!
    source/notebooks/getting_started.md
    source/notebooks/example_precession.md
    source/notebooks/example_SEOBNRv5EHM.md
+   source/notebooks/example_SEOBNRv5THM.md
    source/notebooks/pseob_example.md
    source/notebooks/pycbc_example.md
 

@@ -26,7 +26,6 @@ from IV_fits import *
 
 from parameters import parameters_random, parameters_random_2D
 
-
 mode_list_v5HM = [(2, 2), (2, 1), (3, 3), (3, 2), (4, 4), (4, 3), (5, 5)]
 mode_list_v4HM = [(2, 2), (2, 1), (3, 3), (4, 4), (5, 5)]
 
@@ -96,7 +95,7 @@ def IV_difference_NRHybSur(
 
     m1 = q / (1 + q)
     m2 = 1 - m1
-    nu = q/(1 + q)**2
+    nu = q / (1 + q) ** 2
     fits_IV = InputValueFits(m1, m2, [0.0, 0.0, chi1], [0.0, 0.0, chi2])
 
     hlm_diff = []
@@ -109,9 +108,9 @@ def IV_difference_NRHybSur(
         hlm, hlm_dot, hlm_dotdot, omegalm, omegalm_dot = NRSur_IV(
             target_model.waveform_modes, target_model.t, ell=ell, m=m
         )
-        hlm_diff.append(hlm/nu - fits_IV.habs()[ell, m])
-        hlm_dot_diff.append(hlm_dot/nu - fits_IV.hdot()[ell, m])
-        hlm_dotdot_diff.append(hlm_dotdot/nu - fits_IV.hdotdot()[ell, m])
+        hlm_diff.append(hlm / nu - fits_IV.habs()[ell, m])
+        hlm_dot_diff.append(hlm_dot / nu - fits_IV.hdot()[ell, m])
+        hlm_dotdot_diff.append(hlm_dotdot / nu - fits_IV.hdotdot()[ell, m])
         omegalm_diff.append(omegalm - fits_IV.omega()[ell, m])
         omegalm_dot_diff.append(omegalm_dot - fits_IV.omegadot()[ell, m])
 
@@ -311,7 +310,7 @@ if __name__ == "__main__":
                 alpha=0.4,
                 label=args.model_name + " - SEOBNRV5HM",
             )
-            rmse = np.sqrt(np.sum(h_diff ** 2) / len(h_diff))
+            rmse = np.sqrt(np.sum(h_diff**2) / len(h_diff))
             plt.legend(loc="best")
             plt.gca().set_xscale("log")
             plt.xlabel(f"$\Delta |h{ell}{m}|$")
@@ -352,7 +351,7 @@ if __name__ == "__main__":
                 alpha=0.4,
                 label=args.model_name + " - SEOBNRV5HM",
             )
-            rmse = np.sqrt(np.sum(hd_diff ** 2) / len(hd_diff))
+            rmse = np.sqrt(np.sum(hd_diff**2) / len(hd_diff))
             plt.legend(loc="best")
             plt.gca().set_xscale("log")
             plt.xlabel(f"$\Delta d|h{ell}{m}|/dt$")
@@ -393,7 +392,7 @@ if __name__ == "__main__":
                 alpha=0.4,
                 label=args.model_name + " - SEOBNRV5HM",
             )
-            rmse = np.sqrt(np.sum(hdd_diff ** 2) / len(hdd_diff))
+            rmse = np.sqrt(np.sum(hdd_diff**2) / len(hdd_diff))
             plt.legend(loc="best")
             plt.gca().set_xscale("log")
             plt.xlabel(f"$\Delta d^2|h{ell}{m}|/dt^2$")
@@ -434,7 +433,7 @@ if __name__ == "__main__":
                 alpha=0.4,
                 label=args.model_name + " - SEOBNRV5HM",
             )
-            rmse = np.sqrt(np.sum(om_diff ** 2) / len(om_diff))
+            rmse = np.sqrt(np.sum(om_diff**2) / len(om_diff))
             plt.legend(loc="best")
             plt.gca().set_xscale("log")
             plt.xlabel(f"$\Delta \omega{ell}{m}$")
@@ -475,7 +474,7 @@ if __name__ == "__main__":
                 alpha=0.4,
                 label=args.model_name + " - SEOBNRV5HM",
             )
-            rmse = np.sqrt(np.sum(omd_diff ** 2) / len(omd_diff))
+            rmse = np.sqrt(np.sum(omd_diff**2) / len(omd_diff))
             plt.legend(loc="best")
             plt.gca().set_xscale("log")
             plt.xlabel(f"$\Delta d\omega{ell}{m}/dt$")

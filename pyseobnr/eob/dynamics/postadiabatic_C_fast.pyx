@@ -8,7 +8,7 @@ cimport cython
 import numpy as np
 cimport numpy as cnp
 
-from libc.math cimport sqrt, fabs, ceil
+from libc.math cimport sqrt, fabs, ceil, pow
 
 from ..utils.containers cimport EOBParams, qp_param_t
 from ..hamiltonian.Hamiltonian_C cimport (
@@ -23,6 +23,10 @@ from .initial_conditions_aligned_opt import computeIC_opt as computeIC
 from .integrate_ode import compute_dynamics_opt as compute_dynamics
 from .rhs_aligned cimport augment_dynamics
 from .postadiabatic_C cimport fin_diff_derivative, cumulative_integral, Kerr_ISCO, compute_adiabatic_solution
+from .integrate_ode_tidal import compute_dynamics_opt_tidal
+from pyseobnr.eob.utils.containers cimport EOBParams
+from pyseobnr.eob.hamiltonian.Hamiltonian_C cimport Hamiltonian_C
+from pyseobnr.eob.waveform.waveform cimport RadiationReactionForce
 
 
 @cython.wraparound(False)
@@ -345,7 +349,10 @@ cpdef cnp.ndarray[double, ndim=2] compute_postadiabatic_dynamics(
     double m_2,
     double tol=1e-12,
     EOBParams params=None,
-    int order=8
+    int order=8,
+    bint Tidal=False,
+    double omega_stop_resonance=1.,
+    double omega_stop_resonance_pa=-1.
 ):
     """Compute the dynamics using PA procedure starting from omega0
 
@@ -378,6 +385,45 @@ cpdef cnp.ndarray[double, ndim=2] compute_postadiabatic_dynamics(
     cdef double r_final_prefactor = 2.7+chi_eff*(1-4.*nu)
     cdef double r_ISCO = Kerr_ISCO(chi_1, chi_2, m_1, m_2)[0]
     cdef double r_final = max(10, r_final_prefactor * r_ISCO)
+    if Tidal:
+        # A binary neutron star leaves the adiabatic regime earlier than a
+        # black hole binary: the matter effects, and the dynamical tides above
+        # all, grow steeply as the stars approach, and the system merges well
+        # before the point-mass plunge. The PA is therefore stopped twice as
+        # far out here as for a BBH. The f-mode resonance is the extreme form
+        # of this. The dynamical tide is resonantly driven and excites
+        # eccentricity that only the ODE integration can follow accurately. A
+        # PA solution carried into that region hands the ODE a state off the
+        # adiabatic trajectory: the orbital frequency turns over within one or
+        # two steps, the frequency-peak check cuts the trajectory back, and the
+        # fine dynamics is left with too few points to interpolate, so the
+        # waveform generation fails outright.
+        #
+        # For an ordinary binary the second line below does nothing. A neutron
+        # star on the quasi-universal relations has its resonance near r ~ 6 M,
+        # far inside the r ~ 20 M where the PA already stops. It only takes
+        # effect when the resonance is strong and early for a soft star, with a
+        # low f-mode frequency, in particular due to large retrograde spins
+        # chi <~ -0.5. The PA does not degrade gradually there but falls off a
+        # cliff: measured against a pure-ODE trajectory its radial momentum is
+        # accurate to ~1e-6 down to 1.4 r_resonance, ~1e-3 at 1.2, and is O(1)
+        # wrong at 1.1. The factor 1.4 sits just outside that cliff, whereas
+        # the ODE, which only needs to start outside the pole, uses a softer
+        # 1.1 prefactor in front of the resonance.
+        r_final *= 2.
+        # omega_stop_resonance_pa is the OUTERMOST resonance over l = 2 and
+        # l = 3 and both bodies. The octupolar resonance is the one that
+        # actually reaches out this far: omega_03 saturates its relation above
+        # Lambda^(3) ~ 2e4 and the Coriolis shift can take a further 86 % off
+        # it, which puts the pole outside the hand-over radius and leaves the
+        # expansion integrating across it. Only the hand-over uses this; the
+        # ODE's own r_test keeps the l = 2 value, so the integration itself is
+        # unchanged and a binary on the quasi-universal relations is
+        # untouched (its octupolar resonance sits at r ~ 8-19 M).
+        if omega_stop_resonance_pa > 0.:
+            r_final = max(r_final, 1.4 * pow(omega_stop_resonance_pa, -2. / 3.))
+        else:
+            r_final = max(r_final, 1.4 * pow(omega_stop_resonance, -2. / 3.))
 
     cdef double dr0 = 0.2
     cdef int r_size = int(ceil((r0 - r_final) / dr0))
@@ -465,7 +511,11 @@ cpdef compute_combined_dynamics(
     double step_back=50,
     str backend="ode",
     int PA_order=8,
-    double r_stop = -1
+    double r_stop = -1,
+    bint Tidal = False,
+    float omega_stop_NR = 1.,
+    float omega_stop_resonance = 1.,
+    float omega_stop_resonance_pa = -1.,
 ):
     """
     Compute the full inspiral dynamics by combining PA + ODE
@@ -488,7 +538,10 @@ cpdef compute_combined_dynamics(
             m_2,
             tol=tol,
             params=params,
-            order=PA_order
+            order=PA_order,
+            Tidal=Tidal,
+            omega_stop_resonance=omega_stop_resonance,
+            omega_stop_resonance_pa=omega_stop_resonance_pa
         )
         PA_success = True
         ode_y_init = postadiabatic_dynamics[-1, 1:]
@@ -497,24 +550,46 @@ cpdef compute_combined_dynamics(
         PA_success = False
         ode_y_init = None
 
-    ode_dynamics_low, ode_dynamics_high = compute_dynamics(
-        omega0,
-        H,
-        RR,
-        chi_1,
-        chi_2,
-        m_1,
-        m_2,
-        rtol=rtol_ode,
-        atol=atol_ode,
-        backend=backend,
-        params=params,
-        step_back=step_back,
-        max_step=0.5,
-        min_step=1.0e-9,
-        y_init=ode_y_init,
-        r_stop=r_stop
-    )
+    if Tidal:
+        ode_dynamics_low, ode_dynamics_high = compute_dynamics_opt_tidal(
+            omega0,
+            H,
+            RR,
+            chi_1,
+            chi_2,
+            m_1,
+            m_2,
+            rtol=rtol_ode,
+            atol=atol_ode,
+            backend=backend,
+            params=params,
+            step_back=step_back,
+            max_step=0.5,
+            min_step=1.0e-9,
+            y_init=ode_y_init,
+            r_stop=r_stop,
+            omega_stop_NR = omega_stop_NR,
+            omega_stop_resonance = omega_stop_resonance,
+        )
+    else:
+        ode_dynamics_low, ode_dynamics_high = compute_dynamics(
+            omega0,
+            H,
+            RR,
+            chi_1,
+            chi_2,
+            m_1,
+            m_2,
+            rtol=rtol_ode,
+            atol=atol_ode,
+            backend=backend,
+            params=params,
+            step_back=step_back,
+            max_step=0.5,
+            min_step=1.0e-9,
+            y_init=ode_y_init,
+            r_stop=r_stop
+        )
 
     if PA_success is True:
         postadiabatic_dynamics = augment_dynamics(postadiabatic_dynamics, chi_1, chi_2, m_1, m_2, H)

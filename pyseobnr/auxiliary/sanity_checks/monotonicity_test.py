@@ -12,8 +12,13 @@ from scipy.interpolate import CubicSpline
 from pyseobnr.auxiliary.sanity_checks.metrics import *
 
 
-from pyseobnr.auxiliary.sanity_checks.parameters import parameters_random, parameters_random_fast
-from pyseobnr.auxiliary.sanity_checks.single_waveform_tests import monotonic_quantity_test
+from pyseobnr.auxiliary.sanity_checks.parameters import (
+    parameters_random,
+    parameters_random_fast,
+)
+from pyseobnr.auxiliary.sanity_checks.single_waveform_tests import (
+    monotonic_quantity_test,
+)
 from pyseobnr.generate_waveform import generate_modes_opt
 
 
@@ -25,7 +30,6 @@ def h22_monotonicity(
     omega0: float = 0.015,
     threshold: float = 1.0e-8,
 ):
-
     """
     Generate a SEOBNRv5 waveform with parameters (q, chi1, chi2)
     and run monotonicity check for the (2,2) mode amplitude
@@ -35,7 +39,7 @@ def h22_monotonicity(
 
     try:
 
-        _, _, model = generate_modes_opt(q, chi1, chi2, omega0,debug=True)
+        _, _, model = generate_modes_opt(q, chi1, chi2, omega0, debug=True)
         # Monotonicity of the (2,2) mode amplitude until merger
         h22 = np.abs(model.waveform_modes["2,2"])
         t_h = model.t
@@ -75,7 +79,6 @@ def omega22_monotonicity(
     omega0: float = 0.015,
     threshold: float = 1.0e-8,
 ):
-
     """
     Generate a SEOBNRv5 waveform with parameters (q, chi1, chi2)
     and run monotonicity check for the (2,2) mode frequency
@@ -85,7 +88,7 @@ def omega22_monotonicity(
 
     try:
 
-        _, _, model = generate_modes_opt(q, chi1, chi2, omega0,debug=True)
+        _, _, model = generate_modes_opt(q, chi1, chi2, omega0, debug=True)
 
         # Monotonicity of the (2,2) mode frequency until merger
         phi22 = -np.unwrap(np.angle(model.waveform_modes["2,2"]))

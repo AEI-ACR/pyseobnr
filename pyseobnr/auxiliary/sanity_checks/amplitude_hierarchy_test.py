@@ -8,11 +8,12 @@ from pathos.multiprocessing import ProcessingPool as Pool
 
 from pyseobnr.generate_waveform import generate_modes_opt
 from pyseobnr.auxiliary.sanity_checks.parameters import parameters_random_fast
-from pyseobnr.auxiliary.sanity_checks.single_waveform_tests import amplitude_hierarchy_test
+from pyseobnr.auxiliary.sanity_checks.single_waveform_tests import (
+    amplitude_hierarchy_test,
+)
 
 
 def amplitude_hierarchy(q: float, chi1: float, chi2: float, plots: bool = True):
-
     """
     Generate a SEOBNRv5 waveform with parameters (q, chi1, chi2) and run
     amplitude_hierarchy_test to check that the amplitude of the subdominant
@@ -25,7 +26,7 @@ def amplitude_hierarchy(q: float, chi1: float, chi2: float, plots: bool = True):
 
     try:
 
-        _, _, model = generate_modes_opt(q, chi1, chi2, omega0,debug=True)
+        _, _, model = generate_modes_opt(q, chi1, chi2, omega0, debug=True)
         t_h = model.t
         hlms_dict = model.waveform_modes
         habs22 = np.abs(model.waveform_modes["2,2"])

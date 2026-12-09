@@ -1,6 +1,8 @@
 import decimal
 import fractions
+import random
 import re
+import warnings
 from contextlib import ExitStack
 from typing import Final, cast, get_args
 from unittest import mock
@@ -14,6 +16,7 @@ import pyseobnr
 from pyseobnr.eob.hamiltonian.Ham_align_a6_apm_AP15_DP23_gaugeL_Tay_C import (
     Ham_align_a6_apm_AP15_DP23_gaugeL_Tay_C as Ham_aligned_opt,
 )
+from pyseobnr.eob.hamiltonian.Ham_align_v5T import Ham_align_DT_C
 from pyseobnr.eob.hamiltonian.Ham_AvgS2precess_simple_cython_PA_AD import (
     Ham_AvgS2precess_simple_cython_PA_AD as Ham_prec_pa_cy,
 )
@@ -25,9 +28,11 @@ from pyseobnr.generate_waveform import (
     SupportedApproximants,
     generate_modes_opt,
 )
+from pyseobnr.models import SEOBNRv5THM
 from pyseobnr.models.common import VALID_MODES, VALID_MODES_ECC
 from pyseobnr.models.SEOBNRv5EHM import SEOBNRv5EHM_opt
 from pyseobnr.models.SEOBNRv5HM import SEOBNRv5HM_opt, SEOBNRv5PHM_opt
+from pyseobnr.models.SEOBNRv5THM import SEOBNRv5THM_opt
 
 
 @pytest.fixture
@@ -190,6 +195,21 @@ def test_default_settings_EHM():
     #   current : MTSUN_SI = 4.925490947641266978197229498498379006e-6
     assert cls.dt == 2.4627454738206332e-05  # 2.4627455127717882e-05
     assert cls.return_modes == [(2, 2), (2, 1), (3, 3), (3, 2), (4, 4), (4, 3)]
+
+
+def test_default_settings_THM():
+    cls = SEOBNRv5THM_opt(
+        q=1.1,
+        chi_1=0.05,
+        chi_2=-0.03,
+        omega0=0.012,
+        H=Ham_align_DT_C,
+        RR=SEOBNRv5RRForce(),
+        lambda2Tidal1=500.0,
+        lambda2Tidal2=800.0,
+    )
+
+    assert cls.return_modes == [(2, 2), (2, 1), (3, 3), (4, 4)]
 
 
 def test_radial_anomaly_settings_EHM():
@@ -1490,6 +1510,7 @@ def test_generate_modes_opt_precessing_chi_array_float_int():
         "SEOBNRv5HM": pyseobnr.generate_waveform.SEOBNRv5HM.SEOBNRv5HM_opt,
         "SEOBNRv5PHM": pyseobnr.generate_waveform.SEOBNRv5HM.SEOBNRv5PHM_opt,
         "SEOBNRv5EHM": pyseobnr.generate_waveform.SEOBNRv5EHM.SEOBNRv5EHM_opt,
+        "SEOBNRv5THM": SEOBNRv5THM.SEOBNRv5THM_opt,
     }
 
     for chi_2 in (0, 0.3):
@@ -1753,6 +1774,7 @@ def test_post_adiabatic_settings(get_exit_stack):
     all_classes = [
         pyseobnr.generate_waveform.SEOBNRv5HM.SEOBNRv5PHM_opt,
         pyseobnr.generate_waveform.SEOBNRv5HM.SEOBNRv5HM_opt,
+        SEOBNRv5THM.SEOBNRv5THM_opt,
     ]
     all_mocks = []
     for current_class in all_classes:
@@ -1770,7 +1792,7 @@ def test_post_adiabatic_settings(get_exit_stack):
     approx: SupportedApproximants
     approximants_supporting_adiabatic: list[SupportedApproximants] = cast(
         list[SupportedApproximants],
-        list(set(get_args(SupportedApproximants)) - {"SEOBNRv5EHM"}),
+        list(set(get_args(SupportedApproximants)) - {"SEOBNRv5EHM", "SEOBNRv5THM"}),
     )
     for approx in approximants_supporting_adiabatic:
         print(approx)
@@ -1870,3 +1892,284 @@ def test_generate_fd_polarizations_long_signal_with_deltaF_0(
     for htilde in (hptilde, hctilde):
         assert htilde.data.length == expected_chirplen // 2 + 1
         assert htilde.deltaF == 1.0 / (expected_chirplen * deltaT)
+
+
+@pytest.mark.parametrize(
+    "approximant, precessing, ecc",
+    [
+        ("SEOBNRv5HM", False, False),
+        ("SEOBNRv5HM", False, False),
+        ("SEOBNRv5PHM", True, False),
+        ("SEOBNRv5PHM", True, False),
+        ("SEOBNRv5EHM", False, True),
+    ],
+)
+def test_warnings_at_initialization(approximant, precessing, ecc, basic_settings):
+    arguments_dict = basic_settings | {"eccentricity": 0, "rel_anomaly": 0}
+    if ecc:
+        arguments_dict |= {"eccentricity": 0.1, "rel_anomaly": np.pi / 2}
+
+    arguments_dict |= {
+        "condition": 1,
+        "convention_t0_set_to_0_at_coprecessing_amplitude22_peak": False,
+        "convention_coprecessing_phase22_set_to_0_at_reference_frequency": False,
+        "gwsignal_environment": False,
+    }
+    arguments_dict |= {"approximant": approximant}
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        _ = GenerateWaveform(arguments_dict)
+
+    for _ in range(10):
+        key_to_mispell = random.choice(
+            [
+                _
+                for _ in list(arguments_dict.keys())
+                if not (
+                    _.startswith("spin") or _.startswith("mass") or _ == "approximant"
+                )
+            ]
+        )
+        arguments_dict_wrong = arguments_dict | {
+            key_to_mispell + "s": arguments_dict[key_to_mispell]
+        }
+        arguments_dict_wrong.pop(key_to_mispell)
+
+        with pytest.warns(
+            UserWarning,
+            match=rf"The following parameters are unsupported and will be ignored: {key_to_mispell}",
+        ):
+            _ = GenerateWaveform(arguments_dict_wrong)
+
+
+@pytest.mark.parametrize(
+    "approximant, ecc, tidal",
+    [
+        ("SEOBNRv5HM", False, False),
+        ("SEOBNRv5PHM", False, False),
+        ("SEOBNRv5EHM", True, False),
+        ("SEOBNRv5THM", False, True),
+    ],
+)
+def test_setting_default_parameters_context(approximant, ecc, tidal, basic_settings):
+    arguments_dict = basic_settings | {"eccentricity": 0, "rel_anomaly": 0}
+    if ecc:
+        arguments_dict |= {"eccentricity": 0.1, "rel_anomaly": np.pi / 2}
+
+    arguments_dict |= {"approximant": approximant}
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        # no context, default to LVK
+        inst = GenerateWaveform(arguments_dict)
+        assert inst.context == "LVK"
+        assert not inst.parameters[
+            "convention_t0_set_to_0_at_coprecessing_amplitude22_peak"
+        ]
+
+        inst_lvk = GenerateWaveform(arguments_dict | dict(context="LVK"))
+        assert inst_lvk.context == "LVK"
+        assert not inst_lvk.parameters[
+            "convention_t0_set_to_0_at_coprecessing_amplitude22_peak"
+        ]
+        assert inst_lvk.parameters == inst.parameters
+        assert "context" not in inst_lvk.parameters
+
+    with pytest.raises(
+        ValueError, match="Unrecognised context 'something else': must be .*"
+    ):
+        _ = GenerateWaveform(arguments_dict | dict(context="something else"))
+
+    # LISA is not a supported context
+    with pytest.raises(ValueError, match="Unrecognised context 'LISA': must be .*"):
+        _ = GenerateWaveform(arguments_dict | dict(context="LISA"))
+
+    # the default keys do not override the ones passed by the user:
+    # convention_coprecessing_phase22_set_to_0_at_reference_frequency is not supported by the EHM
+    # model, so it should fail properly
+    if ecc or tidal:
+        with pytest.raises(
+            ValueError,
+            match=re.escape(
+                f"The approximant '{approximant}' does not support the choice for a convention setting the "
+                "phase of the 2,2 mode or the merger time at the peak of the 2,2 mode."
+            ),
+        ):
+            _ = GenerateWaveform(
+                arguments_dict
+                | dict(
+                    context="LVK",
+                    convention_coprecessing_phase22_set_to_0_at_reference_frequency=True,
+                )
+            )
+
+
+@pytest.mark.parametrize(
+    "approximant, ecc",
+    [
+        ("SEOBNRv5HM", False),
+        ("SEOBNRv5PHM", False),
+        ("SEOBNRv5EHM", True),
+        ("SEOBNRv5THM", False),
+    ],
+)
+def test_parameters_of_the_caller_left_untouched(approximant, ecc, basic_settings):
+    """The context and the approximant specific defaults stay out of the input"""
+    arguments_dict = {
+        "mass1": basic_settings["mass1"],
+        "mass2": basic_settings["mass2"],
+        "approximant": approximant,
+        "context": "LVK",
+    }
+    if ecc:
+        arguments_dict |= {"eccentricity": 0.1, "rel_anomaly": np.pi / 2}
+
+    arguments_dict_copy = arguments_dict.copy()
+    inst = GenerateWaveform(arguments_dict)
+    assert arguments_dict == arguments_dict_copy
+
+    # the approximant specific defaults still reach the instance
+    if approximant == "SEOBNRv5EHM":
+        assert inst.parameters["postadiabatic"] is False
+        assert inst.parameters["conditioning"] == 1
+    if approximant == "SEOBNRv5PHM":
+        assert inst.parameters["enable_antisymmetric_modes"] is True
+
+
+def test_default_parameters_not_shared_between_instances(basic_settings):
+    """The defaults stored in nested dictionaries are specific to an instance"""
+    inst_1 = GenerateWaveform(basic_settings)
+    inst_1.parameters["dA_dict"]["2,2"] = 1.0
+
+    inst_2 = GenerateWaveform(basic_settings)
+    assert inst_2.parameters["dA_dict"]["2,2"] == 0.0
+
+
+#: Parameters specific to the SEOBNRv5THM model, with non default values
+_THM_SPECIFIC_PARAMETERS: Final = {
+    "lambda2Tidal1": 500.0,
+    "lambda2Tidal2": 800.0,
+    "omega02Tidal1": 0.1,
+    "omega02Tidal2": 0.11,
+    "spinshiftomega02Tidal1": 0.01,
+    "spinshiftomega02Tidal2": 0.02,
+    "lambda3Tidal1": 1000.0,
+    "lambda3Tidal2": 1100.0,
+    "omega03Tidal1": 0.2,
+    "omega03Tidal2": 0.21,
+    "spinshiftomega03Tidal1": 0.03,
+    "spinshiftomega03Tidal2": 0.04,
+    "CES21": 3.0,
+    "CES22": 3.1,
+    "CBS31": 4.0,
+    "CBS32": 4.1,
+    "CES41": 5.0,
+    "CES42": 5.1,
+    "stationary_phase_approximation": True,
+    "frequency_array": np.linspace(20.0, 1024.0, 5),
+    "conditioning_tapers": [0.1, 0.2],
+}
+
+
+@pytest.fixture
+def basic_settings_thm(basic_settings):
+    return basic_settings | {"approximant": "SEOBNRv5THM"}
+
+
+def test_supported_parameters_thm_no_warnings(basic_settings_thm):
+    """All the parameters of the THM model are explicitly known."""
+    arguments_dict = basic_settings_thm | _THM_SPECIFIC_PARAMETERS
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        inst = GenerateWaveform(arguments_dict)
+
+    for key, value in _THM_SPECIFIC_PARAMETERS.items():
+        assert inst.parameters[key] is value
+
+
+def test_default_parameters_thm(basic_settings_thm):
+    """Checks the defaults of the tidal parameters when not set by the user."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        inst = GenerateWaveform(basic_settings_thm)
+
+    assert inst.parameters["lambda2Tidal1"] == 0.0
+    assert inst.parameters["lambda2Tidal2"] == 0.0
+    assert inst.parameters["stationary_phase_approximation"] is False
+    for key in _THM_SPECIFIC_PARAMETERS.keys() - {
+        "lambda2Tidal1",
+        "lambda2Tidal2",
+        "stationary_phase_approximation",
+        "frequency_array",
+        "conditioning_tapers",
+    }:
+        assert inst.parameters[key] is None
+
+    assert "frequency_array" not in inst.parameters
+    assert "conditioning_tapers" not in inst.parameters
+
+
+@pytest.mark.parametrize("key_to_mispell", sorted(_THM_SPECIFIC_PARAMETERS.keys()))
+def test_warnings_at_initialization_thm(basic_settings_thm, key_to_mispell):
+    """A mispelled parameter of the THM model yields a warning and is not used."""
+    arguments_dict_wrong = basic_settings_thm | _THM_SPECIFIC_PARAMETERS
+    arguments_dict_wrong[key_to_mispell + "s"] = arguments_dict_wrong.pop(
+        key_to_mispell
+    )
+
+    with pytest.warns(
+        UserWarning,
+        match=rf"The following parameters are unsupported and will be ignored: {key_to_mispell}s\.",
+    ):
+        inst = GenerateWaveform(arguments_dict_wrong)
+
+    assert (
+        inst.parameters.get(key_to_mispell)
+        is not _THM_SPECIFIC_PARAMETERS[key_to_mispell]
+    )
+
+
+def test_warnings_lal_tidal_names_thm(basic_settings_thm):
+    """The LAL names of the tidal deformabilities are not aliases of the THM ones."""
+    with pytest.warns(
+        UserWarning,
+        match=r"The following parameters are unsupported and will be ignored: lambda1, lambda2\.",
+    ):
+        inst = GenerateWaveform(
+            basic_settings_thm | {"lambda1": 500.0, "lambda2": 800.0}
+        )
+
+    assert inst.parameters["lambda2Tidal1"] == 0.0
+    assert inst.parameters["lambda2Tidal2"] == 0.0
+
+
+def test_warnings_unknown_parameters_thm_are_all_reported(basic_settings_thm):
+    """All the unknown parameters are reported, in alphabetical order."""
+    with pytest.warns(
+        UserWarning,
+        match=r"The following parameters are unsupported and will be ignored: "
+        r"another_unknown, unknown\.",
+    ):
+        _ = GenerateWaveform(
+            basic_settings_thm | {"unknown": 1, "another_unknown": "value"}
+        )
+
+
+def test_tidal_parameters_swapped_with_masses_no_warnings(basic_settings_thm):
+    """The swap of the bodies keeps the set of parameters of the THM model known."""
+    arguments_dict = basic_settings_thm | {
+        "mass1": basic_settings_thm["mass2"],
+        "mass2": basic_settings_thm["mass1"],
+        "lambda2Tidal1": 500.0,
+        "lambda2Tidal2": 800.0,
+    }
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        inst = GenerateWaveform(arguments_dict)
+
+    assert inst.swap_masses
+    assert inst.parameters["lambda2Tidal1"] == 800.0
+    assert inst.parameters["lambda2Tidal2"] == 500.0

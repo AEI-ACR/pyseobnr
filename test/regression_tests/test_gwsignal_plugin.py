@@ -1,4 +1,5 @@
 import re
+import warnings
 from unittest.mock import patch
 
 import astropy.units as u
@@ -602,3 +603,54 @@ def test_gwsignal_plugin_conditioning(basic_settings):
             p_generate_td_polarizations.assert_not_called()
             p_generate_td_polarizations_conditioned_1.assert_not_called()
             p_generate_td_polarizations_conditioned_2.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "generator_type, ecc",
+    [(SEOBNRv5HM, False), (SEOBNRv5PHM, False), (SEOBNRv5EHM, True)],
+)
+def test_gwsignal_plugin_no_warnings_on_unsupported_parameters(
+    basic_settings, generator_type, ecc
+):
+    """The parameters of the GWSignal interface do not yield a warning"""
+    f_ref = basic_settings["f22_start"] * 1.5
+
+    arguments_dict = {
+        "mass1": basic_settings["mass1"] * u.solMass,
+        "mass2": basic_settings["mass2"] * u.solMass,
+        "spin1x": 0.0 * u.dimensionless_unscaled,
+        "spin1y": 0.0 * u.dimensionless_unscaled,
+        "spin1z": basic_settings["spin1z"] * u.dimensionless_unscaled,
+        "spin2x": 0.0 * u.dimensionless_unscaled,
+        "spin2y": 0.0 * u.dimensionless_unscaled,
+        "spin2z": basic_settings["spin2z"] * u.dimensionless_unscaled,
+        "deltaT": basic_settings["deltaT"] * u.s,
+        "f22_start": basic_settings["f22_start"] * u.Hz,
+        "f22_ref": (basic_settings["f22_start"] if ecc else f_ref) * u.Hz,
+        "phi_ref": basic_settings["phi_ref"] * u.rad,
+        "distance": basic_settings["distance"] * u.Mpc,
+        "inclination": basic_settings["inclination"] * u.rad,
+        "eccentricity": (0.1 if ecc else 0.0) * u.dimensionless_unscaled,
+        "longAscNodes": 0.0 * u.rad,
+        "meanPerAno": 0.0 * u.rad,
+        "condition": 0,
+    }
+
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "error", message="The following parameters are unsupported"
+        )
+        _ = wfm.GenerateTDWaveform(arguments_dict, generator_type())
+
+    class MyException(Exception):
+        pass
+
+    with patch.object(
+        GenerateWaveform, "__init__", autospec=True, side_effect=MyException
+    ) as p_generate_init, pytest.raises(MyException):
+        _ = wfm.GenerateTDWaveform(arguments_dict, generator_type())
+
+    parameters = p_generate_init.call_args.args[1]
+    assert "f22_ref" not in parameters
+    assert "meanPerAno" not in parameters
+    assert parameters["f_ref"] == arguments_dict["f22_ref"].value
